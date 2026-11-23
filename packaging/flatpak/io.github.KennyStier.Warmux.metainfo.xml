@@ -23,8 +23,31 @@
     </p>
   </description>
   <launchable type="desktop-id">io.github.KennyStier.Warmux.desktop</launchable>
-  <url type="homepage">https://github.com/KennyStier/warmux</url>
+  <screenshots>
+    <screenshot type="default">
+      <caption>A battle on the Halloween map, between giant pumpkins</caption>
+      <image type="source" width="1248" height="702">https://raw.githubusercontent.com/KennyStier/warmux/main/packaging/flatpak/screenshots/halloween.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Characters among the bubbles of the Abyss map</caption>
+      <image type="source" width="1248" height="702">https://raw.githubusercontent.com/KennyStier/warmux/main/packaging/flatpak/screenshots/abyss.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>A cliff on the Farm map, above the water</caption>
+      <image type="source" width="1248" height="702">https://raw.githubusercontent.com/KennyStier/warmux/main/packaging/flatpak/screenshots/farm.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Green slopes of the Jungle Mountain map</caption>
+      <image type="source" width="1248" height="702">https://raw.githubusercontent.com/KennyStier/warmux/main/packaging/flatpak/screenshots/junglemountain.png</image>
+    </screenshot>
+  </screenshots>
+  <branding>
+    <color type="primary" scheme_preference="light">#8fbcd8</color>
+    <color type="primary" scheme_preference="dark">#0f3e6e</color>
+  </branding>
+  <url type="homepage">https://warmux.net</url>
   <url type="bugtracker">https://github.com/KennyStier/warmux/issues</url>
+  <url type="vcs-browser">https://github.com/KennyStier/warmux</url>
   <categories>
     <category>Game</category>
     <category>StrategyGame</category>
