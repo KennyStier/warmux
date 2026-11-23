@@ -4,7 +4,7 @@
 #   testing  https://warmux.net/testing/fdroid/repo   Warmux Testing
 # For each, downloads the Android APK named in the list warmux-latest just
 # wrote, keeps the newest few, and has fdroidserver rebuild and sign the
-# index when something changed. Both are signed with the same key. Started
+# index when something changed. Each is signed with its own key. Started
 # after each warmux-latest run.
 set -eu
 DIR=/var/lib/warmux-fdroid
@@ -31,7 +31,9 @@ update() {  # name list.json
   install -m644 "$SHARE/warmux.png" warmux.png
 
   changed=no
-  [ -f ../keystore.p12 ] || { fdroid update --create-key -q; changed=yes; }
+  # Each repository has its own key (config.yml says which), made once
+  keystore=$(sed -n 's/^keystore: *//p' config.yml)
+  [ -f "$keystore" ] || { fdroid update --create-key -q; changed=yes; }
   [ -f repo/entry.jar ] || changed=yes
   cmp -s warmux.png repo/icons/warmux.png || changed=yes
   mkdir -p repo

@@ -49,12 +49,19 @@ Android players can get updates from the F-Droid app:
 | stable | `https://warmux.net/fdroid/repo` | Warmux (main page) |
 | testing | `https://warmux.net/testing/fdroid/repo` | Warmux Testing (testing page) |
 
-Both are signed with the same key, fingerprint
-`9901EEE3C6D19DD79A3D131A9F96A2CC7E3328BF1A11914E357F9C7C7420925E`. After
-every `warmux-latest` run, `warmux-fdroid` downloads the APK of the latest
+Each is signed with its own key (F-Droid knows a repository by its key, and
+takes a second one with the same key for a mirror of the first):
+
+| | Key fingerprint |
+|---|---|
+| stable | `9901EEE3C6D19DD79A3D131A9F96A2CC7E3328BF1A11914E357F9C7C7420925E` |
+| testing | `63108D883A34A160CF4493F62E1D350B678DA2499219910BE18086BC3F154776` |
+
+After every `warmux-latest` run, `warmux-fdroid` downloads the APK of the latest
 release and of the testing build, keeps the newest 3 of each, and has
-fdroidserver rebuild and sign the index that changed. The key and its
-password are made on the server the first time, in `/var/lib/warmux-fdroid`,
+fdroidserver rebuild and sign the index that changed. The keys
+(`keystore.p12`, `keystore-testing.p12`) and their password are made on the
+server the first time, in `/var/lib/warmux-fdroid`,
 and never leave it; only the `repo/` folders are served.
 
     apt install --no-install-recommends fdroidserver
@@ -67,8 +74,8 @@ and never leave it; only the `repo/` folders are served.
     install -m644 deploy/fdroid/warmux-fdroid.service /etc/systemd/system/
     systemctl daemon-reload; systemctl start warmux-fdroid
 
-Back up `/var/lib/warmux-fdroid/keystore.p12` and `keypass`: with a new
-key, everyone would have to add the repositories again.
+Back up `/var/lib/warmux-fdroid/keystore.p12`, `keystore-testing.p12` and
+`keypass`: with a new key, everyone would have to add that repository again.
 
 ## Flatpak repository
 

@@ -12,13 +12,14 @@ repo_description: >-
 # warmux-fdroid keeps only the newest few APKs itself
 archive_older: 0
 
-# The signing key, shared with the stable repository: made on the server
-# by warmux-fdroid the first time; its password is in
-# /var/lib/warmux-fdroid/keypass (passed in the environment) and neither
-# leaves the server
-keystore: ../keystore.p12
-repo_keyalias: warmux
-keydname: CN=warmux.net, O=Warmux
+# Its own signing key: F-Droid knows a repository by its key, and would take
+# a second repository with the stable one's key for a mirror of it. Made on
+# the server by warmux-fdroid the first time; its password (the stable
+# key's) is in /var/lib/warmux-fdroid/keypass (passed in the environment)
+# and neither leaves the server
+keystore: ../keystore-testing.p12
+repo_keyalias: warmux-testing
+keydname: CN=warmux.net testing, O=Warmux
 keystorepass:
   env: FDROID_KEY_PASS
 keypass:
