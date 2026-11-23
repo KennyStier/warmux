@@ -50,6 +50,20 @@ warmux.net {
 		import fdroid_repo
 	}
 
+	# The Flatpak repository (warmux-flatpak): Warmux and Warmux Testing.
+	# Only its www/ folder is public, not the signing key next to it.
+	# The summary and install files change; objects and deltas never do.
+	handle_path /flatpak/* {
+		root * /var/lib/warmux-flatpak/www
+		@flatpakmeta path /repo/config /repo/summary* /repo/refs/* /*.flatpakrepo /*.flatpakref
+		header @flatpakmeta Cache-Control "no-cache"
+		@flatpakdata path /repo/objects/* /repo/deltas/*
+		header @flatpakdata Cache-Control "public, max-age=31536000, immutable"
+		header /*.flatpakrepo Content-Type "application/vnd.flatpak.repo"
+		header /*.flatpakref Content-Type "application/vnd.flatpak.ref"
+		file_server
+	}
+
 	# The latest release and the testing pre-release, refreshed from
 	# GitHub by warmux-latest (on GitHub's webhook, and hourly)
 	@releases path /latest.json /testing.json

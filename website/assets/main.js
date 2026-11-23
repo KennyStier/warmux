@@ -30,7 +30,7 @@
                hint: "Allow your browser to install apps when Android asks. For automatic updates, add the <a href=\"https://warmux.net/fdroid/repo?fingerprint=9901EEE3C6D19DD79A3D131A9F96A2CC7E3328BF1A11914E357F9C7C7420925E\">Warmux F-Droid repository</a>." };
     if (/\.flatpak$/.test(name))
       return { id: "flatpak", order: 4, icon: "linux", title: "Linux (Flatpak)", kind: "Any distribution",
-               hint: "Open it with your software center, or run <code>flatpak install --user ./" + name + "</code>" };
+               hint: "Open it with your software center, or run <code>flatpak install --user ./" + name + "</code>. For automatic updates, install from the <a href=\"/flatpak/warmux.flatpakref\">Warmux Flatpak repository</a> instead." };
     if (/_amd64\.deb$/.test(name))
       return { id: "deb", order: 5, icon: "box", title: "Debian / Ubuntu", kind: ".deb package",
                hint: "Run <code>sudo apt install ./" + name + "</code>" };

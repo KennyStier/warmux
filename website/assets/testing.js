@@ -24,7 +24,7 @@
                hint: "Unzip anywhere and run <code>warmux.exe</code>." };
     if (/\.flatpak$/.test(name))
       return { id: "linux", order: 4, icon: "linux", title: "Linux (Flatpak)", kind: "Any distribution",
-               hint: "Run <code>flatpak install --user ./" + name + "</code>" };
+               hint: "Installs as <b>Warmux Testing</b>, next to Warmux. Run <code>flatpak install --user ./" + name + "</code>, or to get each new build automatically, install from the <a href=\"/flatpak/warmux-testing.flatpakref\">Warmux Flatpak repository</a>." };
     return null;
   }
 

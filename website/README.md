@@ -70,6 +70,38 @@ and never leave it; only the `repo/` folders are served.
 Back up `/var/lib/warmux-fdroid/keystore.p12` and `keypass`: with a new
 key, everyone would have to add the repositories again.
 
+## Flatpak repository
+
+Linux players can get updates through Flatpak, from one repository with
+both apps (they install side by side):
+
+| | Install file | App |
+|---|---|---|
+| stable | `https://warmux.net/flatpak/warmux.flatpakref` | Warmux |
+| testing | `https://warmux.net/flatpak/warmux-testing.flatpakref` | Warmux Testing |
+
+or the whole repository: `flatpak remote-add --from warmux
+https://warmux.net/flatpak/warmux.flatpakrepo`. The runtime
+(org.freedesktop.Platform) comes from Flathub, which the install files name.
+
+After every `warmux-latest` run, `warmux-flatpak` imports the Flatpak
+bundle of a new release or testing build into the OSTree repository
+(branch `master`, as CI builds them), signs it, keeps the last 3 builds of
+each app, and rewrites the summary, static deltas, and the install files
+(which carry the public key). The GPG key is made on the server the first
+time, in `/var/lib/warmux-flatpak/gnupg`, and never leaves it; only `www/`
+is served.
+
+    apt install --no-install-recommends flatpak ostree
+    useradd --system --no-create-home --shell /usr/sbin/nologin warmux-flatpak
+    install -d -o warmux-flatpak -g warmux-flatpak /var/lib/warmux-flatpak
+    install -m755 deploy/flatpak/warmux-flatpak /usr/local/bin/
+    install -m644 deploy/flatpak/warmux-flatpak.service /etc/systemd/system/
+    systemctl daemon-reload; systemctl start warmux-flatpak
+
+Back up `/var/lib/warmux-flatpak/gnupg`: with a new key, everyone would
+have to add the repository again.
+
 ## Publishing changes
 
     rsync -a --delete index.html assets testing warmux-vps:/var/www/warmux.net/
