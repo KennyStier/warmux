@@ -8,7 +8,7 @@
 # Contributor: Laurent Carlier <lordheavym@gmail.com>
 # Contributor: Martchus <martchus@gmx.net>
 #
-# Builds the latest commit of https://github.com/KennyStier/warmux
+# Builds the latest commit of the main branch of https://github.com/KennyStier/warmux
 # (kept in sync with packaging/arch/PKGBUILD there)
 
 pkgname=warmux-git
@@ -23,7 +23,7 @@ depends=('sdl2' 'sdl2_image' 'sdl2_gfx' 'sdl2_ttf' 'sdl2_mixer' 'sdl2_net'
 makedepends=('git' 'autoconf' 'automake')
 provides=('warmux')
 conflicts=('warmux' 'warmux-data')
-source=("warmux::git+https://github.com/KennyStier/warmux.git")
+source=("warmux::git+https://github.com/KennyStier/warmux.git#branch=main")
 sha256sums=('SKIP')
 
 pkgver() {
