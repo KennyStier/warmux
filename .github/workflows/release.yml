@@ -210,3 +210,52 @@ jobs:
             --repo "$GITHUB_REPOSITORY" \
             --title "Warmux ${GITHUB_REF_NAME#v}" \
             --notes-file notes.md --generate-notes
+
+  # Point the AUR's warmux package (built from this release's source) at
+  # the new version. Needs the AUR_SSH_PRIVATE_KEY secret: a key added to
+  # the maintainer's AUR account. warmux-git follows main on its own.
+  aur:
+    name: Update the AUR package
+    needs: release
+    # Only plain versions (v12.0.4), not pre-releases (v12.1.0-rc1)
+    if: ${{ !contains(github.ref_name, '-') }}
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - name: Install tools
+        run: pacman -Syu --noconfirm --needed base-devel git openssh
+      - name: Set up SSH for the AUR
+        env:
+          AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
+        run: |
+          if [ -z "$AUR_SSH_PRIVATE_KEY" ]; then
+            echo "::error::AUR_SSH_PRIVATE_KEY secret is not set"; exit 1
+          fi
+          install -d -m700 ~/.ssh
+          printf '%s\n' "$AUR_SSH_PRIVATE_KEY" > ~/.ssh/aur
+          chmod 600 ~/.ssh/aur
+          # The AUR's host key (SHA256:RFzBCUItH9LZS0cKB5UE6ceAYhBD5C8GeOBip8Z11+4)
+          echo 'aur.archlinux.org ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEuBKrPzbawxA/k2g6NcyV5jmqwJ2s+zpgZGZ7tpLIcN' > ~/.ssh/known_hosts
+          printf 'Host aur.archlinux.org\n  User aur\n  IdentityFile ~/.ssh/aur\n  IdentitiesOnly yes\n' > ~/.ssh/config
+      - name: Update PKGBUILD and .SRCINFO
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          git config --global --add safe.directory '*'
+          git clone ssh://aur@aur.archlinux.org/warmux.git aur
+          cd aur
+          if grep -qx "pkgver=$VERSION" PKGBUILD; then
+            echo "The AUR package is already at $VERSION"; exit 0
+          fi
+          sed -i -e "s/^pkgver=.*/pkgver=$VERSION/" -e "s/^pkgrel=.*/pkgrel=1/" PKGBUILD
+          # The checksum of GitHub's archive of this tag, as makepkg downloads it
+          SUM=$(curl -fsSL --retry 5 "https://github.com/$GITHUB_REPOSITORY/archive/refs/tags/$GITHUB_REF_NAME.tar.gz" | sha256sum | cut -d' ' -f1)
+          sed -i "s/^sha256sums=.*/sha256sums=('$SUM')/" PKGBUILD
+          # makepkg won't run as root
+          useradd -m builder
+          chown -R builder: .
+          su builder -c "makepkg --verifysource && makepkg --printsrcinfo > .SRCINFO"
+          git diff --stat
+          git -c user.name=KennyStier \
+              -c user.email=4749568+KennyStier@users.noreply.github.com \
+              commit -am "Update to $VERSION"
+          git push origin master
