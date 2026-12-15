@@ -18,6 +18,11 @@
  ******************************************************************************/
 
 #include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <fstream>
+#include <stdint.h>
 
 #include <WARMUX_action.h>
 #include <WARMUX_error.h>
@@ -26,6 +31,88 @@
 #include <WARMUX_version.h>
 #include "config.h"
 #include "server.h"
+
+// Player addresses in the logs: never the full address. An IPv4 address
+// shows as its /24 network and a keyed hash of the whole address, e.g.
+// "90.163.13.x #3fa2c19b": enough to count distinct and returning players
+// and see roughly where they are, but the address can't be read back.
+// The key is the systemd credential "ip-key" (16 bytes or more, see
+// warmux-game.service); without it, a random key for this run only.
+namespace {
+
+uint64_t Rotl(uint64_t x, int b) { return (x << b) | (x >> (64 - b)); }
+
+// SipHash-2-4 (Aumasson and Bernstein), a keyed hash meant for this
+uint64_t SipHash(const unsigned char key[16], const std::string& in)
+{
+  uint64_t k0 = 0, k1 = 0;
+  for (int i = 0; i < 8; i++) {
+    k0 |= (uint64_t)key[i] << (8 * i);
+    k1 |= (uint64_t)key[8 + i] << (8 * i);
+  }
+  uint64_t v0 = k0 ^ 0x736f6d6570736575ULL, v1 = k1 ^ 0x646f72616e646f6dULL;
+  uint64_t v2 = k0 ^ 0x6c7967656e657261ULL, v3 = k1 ^ 0x7465646279746573ULL;
+#define SIPROUND do { \
+    v0 += v1; v1 = Rotl(v1, 13); v1 ^= v0; v0 = Rotl(v0, 32); \
+    v2 += v3; v3 = Rotl(v3, 16); v3 ^= v2;                     \
+    v0 += v3; v3 = Rotl(v3, 21); v3 ^= v0;                     \
+    v2 += v1; v1 = Rotl(v1, 17); v1 ^= v2; v2 = Rotl(v2, 32); \
+  } while (0)
+  size_t len = in.size(), i = 0;
+  const unsigned char* p = (const unsigned char*)in.data();
+  for (; i + 8 <= len; i += 8) {
+    uint64_t m = 0;
+    for (int j = 0; j < 8; j++)
+      m |= (uint64_t)p[i + j] << (8 * j);
+    v3 ^= m; SIPROUND; SIPROUND; v0 ^= m;
+  }
+  uint64_t b = (uint64_t)len << 56;
+  for (int j = 0; i + j < len; j++)
+    b |= (uint64_t)p[i + j] << (8 * j);
+  v3 ^= b; SIPROUND; SIPROUND; v0 ^= b;
+  v2 ^= 0xff;
+  SIPROUND; SIPROUND; SIPROUND; SIPROUND;
+#undef SIPROUND
+  return v0 ^ v1 ^ v2 ^ v3;
+}
+
+const unsigned char* AddressKey()
+{
+  static unsigned char key[16];
+  static bool ready = false;
+  if (ready)
+    return key;
+  ready = true;
+  const char* dir = getenv("CREDENTIALS_DIRECTORY");
+  if (dir) {
+    std::ifstream f((std::string(dir) + "/ip-key").c_str(), std::ios::binary);
+    if (f.read((char*)key, sizeof(key)) && f.gcount() == (std::streamsize)sizeof(key))
+      return key;
+  }
+  std::ifstream r("/dev/urandom", std::ios::binary);
+  r.read((char*)key, sizeof(key));
+  DPRINT(INFO, "No ip-key credential: player tags in the logs change at each start");
+  return key;
+}
+
+}
+
+std::string AnonymousAddress(const std::string& address)
+{
+  char tag[16];
+  snprintf(tag, sizeof(tag), "#%08x",
+           (unsigned)(SipHash(AddressKey(), address) & 0xffffffffU));
+  std::string net = "?";
+  size_t dot = address.rfind('.');
+  if (dot != std::string::npos && address.find(':') == std::string::npos)
+    net = address.substr(0, dot) + ".x";
+  return net + " " + tag;
+}
+
+static std::string LogName(const DistantComputer* cpu)
+{
+  return cpu->ToString() + " (" + AnonymousAddress(cpu->GetAddress()) + ")";
+}
 
 NetworkGame::NetworkGame(const std::string& _game_name, const std::string& _password) :
   game_name(_game_name), password(_password), game_started(false), selected_map("dummy"),
@@ -51,7 +138,7 @@ void NetworkGame::AddCpu(DistantComputer* cpu)
   start_waiting = SDL_GetTicks();
 
   DPRINT(INFO, "[Game %s] New client connected: %s - total: %zd",
-         game_name.c_str(), cpu->ToLogString().c_str(), cpulist.size());
+         game_name.c_str(), LogName(cpu).c_str(), cpulist.size());
 
   SendAdminMessage(Format("[Game %s] New client connected: %s - total: %zd",
                           game_name.c_str(), cpu->ToString().c_str(), cpulist.size()));
@@ -68,7 +155,7 @@ NetworkGame::CloseConnection(std::list<DistantComputer*>::iterator closed)
   notices.erase(host);
 
   DPRINT(INFO, "[Game %s] Client disconnected: %s - total: %zd", game_name.c_str(),
-         host->ToLogString().c_str(), cpulist.size());
+         LogName(host).c_str(), cpulist.size());
 
   delete host;
 
@@ -328,6 +415,8 @@ GameServer::GameServer() :
   password(""),
   port(0),
   clients_socket_set(NULL),
+  index_registered(false),
+  index_last_try(0),
   reported_players(-1),
   battles_reported(false)
 {
@@ -417,6 +506,9 @@ bool GameServer::ConnectToIndexServer()
     return false;
   }
 
+  DPRINT(INFO, "Index server: registered, listed as \"%s\" for version %s",
+         game_name.c_str(), WARMUX_FULL_VERSION);
+  index_registered = true;
   return true;
 }
 
@@ -425,11 +517,19 @@ bool GameServer::RefreshConnexionToIndexServer()
   if (!is_public)
     return true;
 
-  // Try to reconnect to index server...
+  // Try to reconnect to index server, every 15 s at most, for as long as
+  // it takes: players already here keep playing meanwhile
   if (!IndexServer::GetInstance()->IsConnected()) {
-    bool r = ConnectToIndexServer();
-    if (!r)
-      return r;
+    if (index_registered) {
+      DPRINT(INFO, "Index server: connection lost, reconnecting");
+      index_registered = false;
+    }
+    time_t now = time(NULL);
+    if (difftime(now, index_last_try) < 15.0)
+      return false;
+    index_last_try = now;
+    if (!ConnectToIndexServer())
+      return false;
   }
 
   IndexServer::GetInstance()->Refresh(true);
@@ -468,6 +568,9 @@ void GameServer::ReportBattles()
     // A battle just ended: its players are back choosing teams, with
     // room for more. Tell the players waiting in other games.
     bool &was = was_started[it->first];
+    if (!was && started)
+      DPRINT(INFO, "[Game %s] battle started with %zd players",
+             it->second.GetName().c_str(), it->second.GetCpus().size());
     if (was && !started && !it->second.GetCpus().empty()) {
       DPRINT(INFO, "[Game %s] battle over, telling the waiting players",
              it->second.GetName().c_str());
@@ -550,7 +653,7 @@ bool GameServer::HandShake(uint game_id, WSocket& client_socket, std::string& ni
 
   if (r && client_will_be_master)
     DPRINT(INFO, "[Game %s] %s (%s) will be game master", GetGame(game_id).GetName().c_str(),
-           nickname.c_str(), client_socket.GetAddress().c_str());
+           nickname.c_str(), AnonymousAddress(client_socket.GetAddress()).c_str());
 
   return r;
 }
@@ -599,7 +702,7 @@ void GameServer::WaitClients()
   WSocket* incoming = server_socket.LookForClient();
   if (incoming) {
 
-    DPRINT(INFO, "Connexion from %s\n", incoming->GetAddress().c_str());
+    DPRINT(INFO, "Connexion from %s\n", AnonymousAddress(incoming->GetAddress()).c_str());
 
     std::string client_nickname;
     uint player_id = GetGame(game_id).NextPlayerId();
@@ -631,11 +734,9 @@ void GameServer::RunLoop()
  loop:
   while (true) {
 
-    bool r = RefreshConnexionToIndexServer();
-    if (!r && clients_socket_set->NbSockets() == 0) {
-      fprintf(stderr, "Game server is no more connected to index server");
-      return;
-    }
+    // Not listed while the index server is away, but still running
+    // (it used to quit here when no one was connected)
+    RefreshConnexionToIndexServer();
 
     ReportBattles();
     WaitClients();

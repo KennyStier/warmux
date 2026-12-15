@@ -1,0 +1,25 @@
+#!/bin/sh
+# Checks that the online lobby lists Public Battle, as players see it.
+# Run every 5 minutes by warmux-watchdog.timer. Missing twice in a row, it
+# restarts the index server: Public Battle notices, registers again within
+# 15 s and keeps its games, so battles in progress go on. (In December 2026
+# the index server stopped listing it for a week while both kept running.)
+set -u
+VERSION=$(cat /opt/warmux/VERSION)
+MISSED=/run/warmux-watchdog/missed
+
+if WARMUX_INDEX_SERVER=127.0.0.1:9997 timeout 30 /opt/warmux/bin/warmux-list-games -n "$VERSION" 2>/dev/null \
+   | grep -q -- '- Public Battle$'; then
+  [ -e "$MISSED" ] && echo "Public Battle is listed again"
+  rm -f "$MISSED"
+  exit 0
+fi
+
+if [ -e "$MISSED" ]; then
+  echo "Public Battle missing from the lobby for $VERSION twice in a row: restarting the index server"
+  rm -f "$MISSED"
+  systemctl restart warmux-index
+else
+  echo "Public Battle missing from the lobby for $VERSION; checking again in 5 minutes"
+  touch "$MISSED"
+fi
