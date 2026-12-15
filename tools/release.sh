@@ -32,7 +32,8 @@ esac
 NEXT=${V%.*}.$(( ${V##*.} + 1 ))
 die() { echo "release: $*" >&2; exit 1; }
 
-cd "$(git rev-parse --show-toplevel)"
+# The checkout this script is in, wherever it is run from
+cd "$(dirname "$0")" && cd "$(git rev-parse --show-toplevel)"
 TOOLS=$PWD/tools
 # Only release tags: the testing tag moves with every testing build
 git fetch -q origin main dev 'refs/tags/v*:refs/tags/v*'
