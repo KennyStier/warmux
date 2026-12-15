@@ -41,11 +41,11 @@
 
   // Bars per day; each series is [key, class, label], stacked bottom-up.
   // Days whose values are all null are left out of the chart.
-  function dayChart(box, days, series) {
+  function dayChart(box, days, series, none) {
     days = days.filter(function (d) {
       return series.some(function (s) { return d[s[0]] !== null && d[s[0]] !== undefined; });
     });
-    if (!days.length) { empty(box, "No numbers yet."); return; }
+    if (!days.length) { empty(box, none || "No numbers yet."); return; }
     var max = 0;
     days.forEach(function (d) {
       var t = 0;
@@ -135,9 +135,10 @@
     });
     dayChart($("chart-players"), days,
       [["new_players", "bar-new", "First time"], ["returning", "bar-back", "Returning"]]);
-    dayChart($("chart-battles"), days, [["battles", "bar-battle", "Battles"]]);
+    var soon = "The first day shows here after it's counted, tonight (UTC).";
+    dayChart($("chart-battles"), days, [["battles", "bar-battle", "Battles"]], soon);
     dayChart($("chart-downloads"), days,
-      [["github", "bar-dl", "GitHub"], ["fdroid", "bar-fdroid", "F-Droid"]]);
+      [["github", "bar-dl", "GitHub"], ["fdroid", "bar-fdroid", "F-Droid"]], soon);
 
     var plats = Object.keys(t.by_platform).map(function (k) {
       return [PLATFORMS[k] || k, t.by_platform[k]];
