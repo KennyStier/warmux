@@ -62,6 +62,21 @@
     <control>gamepad</control>
   </supports>
   <releases>
+    <release version="12.0.4" date="2026-12-15">
+      <description>
+        <p>Redesigned multiplayer menus and fixes for online play:</p>
+        <ul>
+          <li>A new lobby on big screens: players, teams, map and chat side by side, with a grid of every map to pick from</li>
+          <li>A new lobby and game list on phones, with the chat over a row of team chips and Host and Join within thumb reach</li>
+          <li>Your player name is set once in the Network Game menu, and games on your local network are labelled as such</li>
+          <li>On Android, the Back button goes back instead of closing the game</li>
+          <li>Fixed "Wrong team" when players join a lobby at the same moment</li>
+          <li>Fixed the computer taking over the team of a player who left mid-battle</li>
+          <li>Lists scroll faster, and Tab moves through rows of buttons</li>
+          <li>Fixed a hang at start with an unusual display scale, and thin lines at the corners of panels on phones</li>
+        </ul>
+      </description>
+    </release>
     <release version="12.0.3" date="2026-11-15">
       <description>
         <p>Online play and stability:</p>
