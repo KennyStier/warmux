@@ -34,7 +34,8 @@ die() { echo "release: $*" >&2; exit 1; }
 
 cd "$(git rev-parse --show-toplevel)"
 TOOLS=$PWD/tools
-git fetch -q origin --tags
+# Only release tags: the testing tag moves with every testing build
+git fetch -q origin main dev 'refs/tags/v*:refs/tags/v*'
 git rev-parse -q --verify "refs/tags/v$V" >/dev/null && die "v$V is already tagged"
 git show origin/dev:configure.ac | grep -q "^AC_INIT(\[Warmux\], \[$V\]" \
   || die "configure.ac on dev isn't at $V"

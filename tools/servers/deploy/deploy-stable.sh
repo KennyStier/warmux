@@ -16,7 +16,8 @@ set -eu
 
 HOST=${2:-warmux-vps}
 cd "$(git rev-parse --show-toplevel)"
-git fetch -q origin --tags
+# Only release tags: the testing tag moves with every testing build
+git fetch -q origin main dev 'refs/tags/v*:refs/tags/v*'
 TAG=${1:-$(git tag -l 'v[0-9]*' --sort=-v:refname | grep -v -- - | head -1)}
 COMMIT=$(git rev-parse --verify "$TAG^{commit}")
 VERSION=${TAG#v}
