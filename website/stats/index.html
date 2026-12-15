@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Warmux Statistics</title>
+  <meta name="description" content="How many people play Warmux online, how many battles they fight, and how often Warmux is downloaded, updated every night.">
+  <meta name="theme-color" content="#9fc6dd">
+  <link rel="icon" href="/assets/img/favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="/assets/img/favicon-64.png" type="image/png" sizes="64x64">
+  <link rel="stylesheet" href="/assets/style.css?v=3">
+  <script src="/assets/stats.js?v=1" defer></script>
+</head>
+<body class="testing-page stats-page">
+
+<header class="testing-top">
+  <div class="sky" aria-hidden="true">
+    <div class="rays"></div>
+    <div class="sun"></div>
+    <div class="cloud c1"></div>
+    <div class="cloud c2"></div>
+  </div>
+  <nav class="testing-nav"><a href="/">&larr; warmux.net</a></nav>
+  <div class="testing-hero">
+    <p class="testing-badge stats-badge">Statistics</p>
+    <h1>Warmux in <em>numbers</em></h1>
+    <p>Players online, battles fought and downloads, counted every night.</p>
+  </div>
+</header>
+
+<main class="meadow">
+  <section class="panel stats-totals" aria-label="Totals">
+    <div class="stat"><p class="stat-value" id="t-players">–</p><p class="stat-label">players on Public Battle</p></div>
+    <div class="stat"><p class="stat-value" id="t-battles">–</p><p class="stat-label" id="t-battles-label">battles</p></div>
+    <div class="stat"><p class="stat-value" id="t-downloads">–</p><p class="stat-label">downloads</p></div>
+  </section>
+
+  <section class="panel stats-block">
+    <div class="stats-head">
+      <h2>Players online</h2>
+      <p class="stats-note">Each day, on Public Battle. <span class="key key-new"></span> first time <span class="key key-back"></span> returning</p>
+    </div>
+    <div class="chart" id="chart-players" role="img" aria-label="Players on Public Battle per day"></div>
+  </section>
+
+  <section class="panel stats-block">
+    <div class="stats-head">
+      <h2>Battles</h2>
+      <p class="stats-note" id="battles-note">Started on Public Battle each day.</p>
+    </div>
+    <div class="chart" id="chart-battles" role="img" aria-label="Battles started per day"></div>
+  </section>
+
+  <section class="panel stats-block">
+    <div class="stats-head">
+      <h2>Downloads</h2>
+      <p class="stats-note">From GitHub, and from the F-Droid repository on warmux.net.</p>
+    </div>
+    <div class="stats-cols">
+      <div>
+        <h3>By system</h3>
+        <div class="hbars" id="by-platform"></div>
+      </div>
+      <div>
+        <h3>By version</h3>
+        <div class="hbars" id="by-release"></div>
+      </div>
+    </div>
+    <h3>Each day</h3>
+    <div class="chart" id="chart-downloads" role="img" aria-label="Downloads per day"></div>
+  </section>
+
+  <section class="panel stats-about">
+    <h2>How this is counted</h2>
+    <ul>
+      <li>A <b>player</b> is a connection to Public Battle from one address. People
+          sharing a connection count as one; someone playing from home and from
+          their phone counts twice.</li>
+      <li>The game server doesn't record players' addresses: it records each
+          one as a scrambled tag that can't be turned back into the address,
+          and these numbers are counted from the tags. The website's log keeps
+          only the network part of an address.</li>
+      <li><b>Downloads</b> count files downloaded, not people: updating counts
+          again. Downloads from the AUR, Flathub or other sites aren't included.</li>
+      <li>Updated every night (UTC). <span id="updated"></span></li>
+    </ul>
+  </section>
+</main>
+
+<footer class="sea">
+  <div class="sea-body">
+    <p class="sea-logo"><img src="/assets/img/bomb.png" alt="" width="40" height="40"> Warmux</p>
+    <nav>
+      <a href="/">Get Warmux</a>
+      <a href="https://github.com/KennyStier/warmux">Source code</a>
+      <a href="https://github.com/KennyStier/warmux/issues">Report a bug</a>
+    </nav>
+  </div>
+</footer>
+
+</body>
+</html>

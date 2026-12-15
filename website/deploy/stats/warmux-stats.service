@@ -10,6 +10,8 @@ ExecStart=/usr/local/bin/warmux-stats collect
 # folders and the key for the player tags, and writes only its own folder
 StateDirectory=warmux-stats
 StateDirectoryMode=0700
+# The public numbers, next to latest.json (see the Caddyfile)
+ReadWritePaths=/var/lib/warmux-web
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes

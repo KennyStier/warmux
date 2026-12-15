@@ -2,8 +2,13 @@
 # Warmux statistics, kept on the server (nothing is published):
 #
 #   warmux-stats collect     add every finished day not recorded yet
-#                            (warmux-stats.timer, daily)
+#                            (warmux-stats.timer, daily), then export
+#   warmux-stats export      write the public numbers for warmux.net/stats/
 #   warmux-stats show [N]    the last N days (default 14), and totals
+#
+# The public file (/var/lib/warmux-web/stats.json, served as
+# warmux.net/stats.json) has totals and per-day counts only: no tags, no
+# networks, no lobby or visitor counts.
 #
 # Per day (UTC), from:
 # - the game servers' logs (journal of warmux-game, warmux-game-testing):
@@ -39,7 +44,9 @@ INDEX_DIRS = {"public": "/var/lib/private/warmux-index",
 GAME_UNITS = {"public": "warmux-game", "testing": "warmux-game-testing"}
 CADDY_LOGS = "/var/log/caddy/warmux.net.log*"
 RELEASES = "https://api.github.com/repos/KennyStier/warmux/releases?per_page=100"
+PUBLIC = os.environ.get("WARMUX_STATS_PUBLIC", "/var/lib/warmux-web/stats.json")
 FIRST_DAY = dt.date(2026, 11, 14)   # Public Battle's first day
+BATTLES_FROM = "2026-12-15"         # the game server logs battles from then
 
 # ---------------------------------------------------------------- tags
 
@@ -290,6 +297,64 @@ def collect():
 
     save(state)
     print("recorded %d day(s); %d in all" % (len(todo), len(days)))
+    export(state)
+
+# --------------------------------------------------------------- public
+
+def export(state=None):
+    """The numbers warmux.net/stats/ shows: totals and per-day counts."""
+    state = state or load()
+    out_days = []
+    battles = 0
+    fdroid_total = 0
+    for k in sorted(state["days"]):
+        d = state["days"][k]
+        p = d["public"]
+        dl = d.get("downloads")
+        web = d.get("web")
+        apks = None
+        if web:
+            apks = sum(r.get("apk_downloads", 0) for r in web["fdroid"].values())
+            fdroid_total += apks
+        if k >= BATTLES_FROM:
+            battles += p["battles"]
+        out_days.append({
+            "day": k,
+            "players": p["players"],
+            "new_players": p["new_players"],
+            "battles": p["battles"] if k >= BATTLES_FROM else None,
+            "github_downloads": sum(sum(x.values()) for x in dl.values()) if dl is not None else None,
+            "fdroid_downloads": apks,
+            "flatpak_installs": sum(web["flatpak"]["install_links"].values()) if web else None,
+        })
+    totals = state.get("github", {}).get("totals", {})
+    by_platform = {}
+    by_release = []
+    for tag, plats in totals.items():
+        by_release.append({"release": tag.lstrip("v"), "downloads": sum(plats.values())})
+        for plat, n in plats.items():
+            by_platform[plat] = by_platform.get(plat, 0) + n
+    if fdroid_total:
+        by_platform["fdroid"] = fdroid_total
+    by_release.sort(key=lambda r: [int(x) for x in re.findall(r"\d+", r["release"])])
+    data = {
+        "updated": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
+        "since": FIRST_DAY.isoformat(),
+        "battles_since": BATTLES_FROM,
+        "totals": {
+            "players": len(state["seen"]["public"]),
+            "battles": battles,
+            "downloads": sum(by_platform.values()),
+            "by_platform": by_platform,
+            "by_release": by_release,
+        },
+        "days": out_days,
+    }
+    tmp = PUBLIC + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(data, f, separators=(",", ":"))
+    os.chmod(tmp, 0o644)
+    os.replace(tmp, PUBLIC)
 
 # ---------------------------------------------------------------- show
 
@@ -351,6 +416,8 @@ if __name__ == "__main__":
     cmd = sys.argv[1] if len(sys.argv) > 1 else "show"
     if cmd == "collect":
         collect()
+    elif cmd == "export":
+        export()
     elif cmd == "show":
         show(int(sys.argv[2]) if len(sys.argv) > 2 else 14)
     else:

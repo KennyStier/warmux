@@ -87,8 +87,9 @@ warmux.net {
 	}
 
 	# The latest release and the testing pre-release, refreshed from
-	# GitHub by warmux-latest (on GitHub's webhook, and hourly)
-	@releases path /latest.json /testing.json
+	# GitHub by warmux-latest (on GitHub's webhook, and hourly), and the
+	# public statistics, written nightly by warmux-stats
+	@releases path /latest.json /testing.json /stats.json
 	handle @releases {
 		root * /var/lib/warmux-web
 		header Cache-Control "no-cache"
