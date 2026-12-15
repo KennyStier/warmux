@@ -9,6 +9,9 @@ Wants=network-online.target
 Environment=WARMUX_INDEX_SERVER=index.warmux.net
 ExecStart=/opt/warmux/bin/warmux-server -f /etc/warmux/game_server.conf
 StateDirectory=warmux-game
+# The key for the player tags in the logs (see AnonymousAddress in
+# server.cpp), made by deploy-stable.sh
+LoadCredential=ip-key:/etc/warmux/ip-key
 DynamicUser=yes
 NoNewPrivileges=yes
 CapabilityBoundingSet=

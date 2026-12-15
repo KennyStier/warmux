@@ -23,6 +23,7 @@
 #include <list>
 #include <map>
 #include <string>
+#include <ctime>
 #include <vector>
 
 #include <WARMUX_action.h>
@@ -126,6 +127,10 @@ private:
 
   bool ConnectToIndexServer();
   bool RefreshConnexionToIndexServer();
+  // Registered with the index server (so listed online), and when we
+  // last tried to get there again after losing it
+  bool index_registered;
+  time_t index_last_try;
   // Players in the game that new players join, for the online list
   int reported_players;
   void ReportPlayers();

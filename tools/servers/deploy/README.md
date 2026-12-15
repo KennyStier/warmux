@@ -40,5 +40,23 @@ which builds both servers from the tag (default: the newest release) on
 the server, keeps the previous binaries as `*-<version>.bak`, installs the
 configuration and services from the tag, and restarts them. The testing
 servers (`deploy-testing.sh`) follow the dev branch the same way.
+`deploy-stable.sh` also takes a commit, to put a fix live between
+releases (the servers then report the version in its `configure.ac`).
+
+## Watchdog
+
+`warmux-watchdog.timer` checks every 5 minutes that the lobby lists
+Public Battle (as a player would, with `warmux-list-games`). Missing twice
+in a row, it restarts the index server; Public Battle registers again
+within 15 s and its battles go on. Its log: `journalctl -u warmux-watchdog`.
+
+## Player addresses in the logs
+
+The game servers never log a player's full IP address: an IPv4 address
+shows as its network and a keyed hash, e.g. `90.163.13.x #3fa2c19b`, so
+distinct and returning players can be counted without keeping addresses.
+The key is `/etc/warmux/ip-key`, made once by the deploy scripts and passed
+to the servers as a systemd credential; keep it, or returning players look
+new. The index server logs hosts' addresses the same way (without a hash).
 
 Check: `warmux-list-games -n 12.0.4` should list "Public Battle".

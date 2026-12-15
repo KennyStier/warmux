@@ -9,6 +9,8 @@ Wants=network-online.target
 Environment=WARMUX_INDEX_SERVER=index.warmux.net:9998
 ExecStart=/opt/warmux/testing/bin/warmux-server -f /etc/warmux/testing/game_server.conf
 StateDirectory=warmux-game-testing
+# The key for the player tags in the logs, shared with Public Battle
+LoadCredential=ip-key:/etc/warmux/ip-key
 DynamicUser=yes
 NoNewPrivileges=yes
 CapabilityBoundingSet=

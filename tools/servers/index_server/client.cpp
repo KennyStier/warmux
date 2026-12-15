@@ -91,6 +91,9 @@ Client::~Client()
 
       if (version != "") {
 	nb_server[ version ]--;
+	DPRINT(INFO, "Game server left: \"%s\" (%s), %d left for %s",
+	       options.GetGameName().c_str(), version.c_str(),
+	       nb_server[ version ], version.c_str());
 	NotifyServers( false );
       }
   }
@@ -187,7 +190,10 @@ bool Client::RegisterWarmuxServer()
   }
   close(lfd);
 
-  DPRINT(INFO, "Connection to %s:%i : OK", formated_ip, port);
+  // Not the whole address in the logs: players host games from home
+  DPRINT(INFO, "Game server registered: \"%s\" (%s) at %i.%i.%i.x:%i, %d for %s",
+         game_name.c_str(), version.c_str(), (int)str_ip[0], (int)str_ip[1],
+         (int)str_ip[2], port, nb_server[ version ], version.c_str());
   if (!SendStr("OK"))
     goto err_send;
 

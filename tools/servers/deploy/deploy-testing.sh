@@ -44,6 +44,8 @@ install -m755 tools/servers/index_server/warmux-index-server \
 install -m644 $D/index_server.conf $D/game_server.conf /etc/warmux/testing/
 install -m644 $D/warmux-index-testing.service $D/warmux-game-testing.service /etc/systemd/system/
 install -m644 $D/warmux-testing-tmpfiles.conf /etc/tmpfiles.d/warmux-testing.conf
+# The key for the player tags in the logs (see deploy-stable.sh)
+[ -s /etc/warmux/ip-key ] || (umask 077; head -c 32 /dev/urandom > /etc/warmux/ip-key)
 echo "$COMMIT" > /opt/warmux/testing/COMMIT
 
 ufw allow 9998/tcp >/dev/null
