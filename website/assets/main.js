@@ -40,7 +40,9 @@
                hint: "Run <code>sudo dnf install ./" + name + "</code>" };
     if (/\.pkg\.tar\.zst$/.test(name))
       return { id: "arch", order: 7, icon: "box", title: "Arch Linux", kind: "pacman package",
-               hint: "Run <code>sudo pacman -U ./" + name + "</code>" };
+               hint: "Run <code>sudo pacman -U ./" + name + "</code>. For updates, install it from the AUR instead: " +
+                     "<a href=\"https://aur.archlinux.org/packages/warmux\">warmux</a>, or " +
+                     "<a href=\"https://aur.archlinux.org/packages/warmux-git\">warmux-git</a> for the latest changes" };
     return null;
   }
 
