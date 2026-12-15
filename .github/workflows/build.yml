@@ -148,10 +148,22 @@ jobs:
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
             "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358" "cmake;3.31.6" >/dev/null
+      # The same debug key every time, so a new Warmux Preview installs over
+      # the last one (Android refuses an update signed with another key)
+      - uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: android-debug-keystore-v1
       - name: Build APK
+        env:
+          WARMUX_BUILD_NUMBER: ${{ github.run_number }}
         run: |
           packaging/android/prepare.sh
-          cd packaging/android && ./gradlew --no-daemon assembleDebug
+          # Off main and dev (a feature branch, run by hand): "Warmux
+          # Preview", to try on a phone next to the other two
+          extra=""
+          case "$GITHUB_REF_NAME" in main|dev) ;; *) extra=-Pwarmux.preview ;; esac
+          cd packaging/android && ./gradlew --no-daemon $extra assembleDebug
       - uses: actions/upload-artifact@v4
         with:
           name: android

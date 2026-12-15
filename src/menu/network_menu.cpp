@@ -34,6 +34,7 @@
 #include "graphic/video.h"
 #include "gui/flat_widgets.h"
 #include "gui/label.h"
+#include "gui/null_widget.h"
 #include "gui/msg_box.h"
 #include "gui/picture_widget.h"
 #include "gui/scroll_box.h"
@@ -67,116 +68,583 @@ static Label *Title(const std::string &text, uint width)
   return new Label(text, width, Flat::F(Font::FONT_MEDIUM), Font::FONT_BOLD, Flat::TEXT);
 }
 
+// Big screens: players on the left, teams in the middle, the map and the
+// chat on the right, and along the bottom what we wait for and Ready /
+// Start game. The map picker opens in the teams' place.
+void NetworkMenu::BuildDesktopLayout()
+{
+  const Surface& window = GetMainWindow();
+  const int u = Flat::Unit();
+  const int margin = 2 * u;
+  const int gap = 2 * u;
+  const int pad = 2 * u;
+  const int button_h = Flat::ButtonHeight();
+  const bool master = Network::GetInstance()->IsGameMaster();
+  // The lobby is laid out in a block no bigger than this, centred
+  const int W = std::min(window.GetWidth(), Flat::S(1400) + 2 * margin);
+  const int H = std::min(window.GetHeight(), Flat::S(760) + 2 * margin);
+  const int ox = (window.GetWidth() - W) / 2, oy = (window.GetHeight() - H) / 2;
+  const int x0 = ox + margin;
+  const int full_w = W - 2 * margin;
+
+  // ---- Header: Leave, the game's name and where it is ----
+  FlatRow *header = new FlatRow(0, u, gap, Flat::PANEL);
+  leave = new FlatButton(_("Leave"), Point2i(12 * u, button_h), FlatButton::SECONDARY);
+  header->AddWidget(leave);
+  const int names_w = full_w - 2 * u - leave->GetSizeX() - gap;
+  VBox *names = new VBox(names_w, false, false, false);
+  names->SetNoBorder();
+  names->SetMargin(0);
+  names->AddWidget(new Label(Network::GetInstance()->GetGameName(), names_w,
+                             Flat::F(Font::FONT_BIG), Font::FONT_BOLD, Flat::TEXT));
+  subtitle = new Label(" ", names_w, Flat::F(Font::FONT_SMALL), Font::FONT_BOLD, Flat::TEXT_DIM);
+  names->AddWidget(subtitle);
+  names->Pack();
+  header->AddWidget(names);
+  header->Pack();
+  header->SetPosition(x0, oy + margin);
+  widgets.AddWidget(header);
+
+  // ---- Footer: what we wait for, and Ready / Start game ----
+  FlatRow *footer = new FlatRow(0, u, gap, Flat::PANEL);
+  const int action_w = Flat::S(260);
+  action_button = new FlatButton(_("Ready"), Point2i(action_w, button_h + u), FlatButton::PRIMARY,
+                                 Font::FONT_MEDIUM);
+  const int status_w = full_w - 2 * u - gap - action_w;
+  players_status = new Label(" ", status_w, Flat::F(Font::FONT_MEDIUM), Font::FONT_BOLD, Flat::TEXT);
+  // Centred in the height of the button
+  VBox *status_box = new VBox(status_w, false, false, false);
+  status_box->SetNoBorder();
+  status_box->SetMargin(0);
+  status_box->AddWidget(new NullWidget(Point2i(status_w, std::max(0,
+    (action_button->GetSizeY() - players_status->GetSizeY()) / 2))));
+  status_box->AddWidget(players_status);
+  status_box->Pack();
+  footer->AddWidget(status_box);
+  footer->AddWidget(action_button);
+  footer->Pack();
+  footer->SetPosition(x0, oy + H - margin - footer->GetSizeY());
+  widgets.AddWidget(footer);
+
+  const int top = header->GetPositionY() + header->GetSizeY() + gap;
+  const int content_h = footer->GetPositionY() - gap - top;
+  const int players_w = std::max(Flat::S(220), full_w * 19 / 100);
+  const int right_w = std::max(Flat::S(300), full_w * 27 / 100);
+  const int center_w = full_w - players_w - right_w - 2 * gap;
+  const int center_x = x0 + players_w + gap;
+  const int right_x = x0 + full_w - right_w;
+  const int title_h = Title("X", 10)->GetSizeY(); // measured once, leaked label is tiny
+
+  // ---- Left: players ----
+  FlatPanel *players = new FlatPanel(players_w, pad, u);
+  players->AddWidget(Title(_("Players"), players_w - 2 * pad));
+  players_list = new PlayersListBox(Point2i(players_w - 2 * pad, content_h - 2 * pad - title_h - u));
+  players->AddWidget(players_list);
+  players->SetMinHeight(content_h);
+  players->SetPosition(x0, top);
+  widgets.AddWidget(players);
+
+  // ---- Middle: teams ----
+  const int inner_c = center_w - 2 * pad;
+  FlatPanel *teams = new FlatPanel(center_w, pad, u);
+  teams->AddWidget(Title(_("Teams"), inner_c));
+  Label *hint = new Label(_("Click a team's picture to pick another team, the icon under it to "
+                            "switch between human and computer."), inner_c,
+                          Flat::F(Font::FONT_SMALL), Font::FONT_BOLD, Flat::TEXT_DIM);
+  teams->AddWidget(hint);
+  team_box = new NetworkTeamsSelectionBox(
+    Point2i(inner_c, content_h - 2 * pad - title_h - hint->GetSizeY() - 2 * u), false, true);
+  team_box->SetDarkTheme();
+  teams->AddWidget(team_box);
+  teams->SetMinHeight(content_h);
+  teams->SetPosition(center_x, top);
+  widgets.AddWidget(teams);
+  chat_panel = teams; // what the map picker takes the place of
+
+  // ---- In its place: the map picker, game mode, play again ----
+  map_panel = new FlatPanel(center_w, pad, u);
+  map_panel->AddWidget(Title(_("Map"), inner_c));
+  play_in_loop = new FlatToggle(_("Play several times"), inner_c, true);
+  FlatRow *map_actions = new FlatRow(button_h, 0, u, transparent_color);
+  const int done_w = Flat::S(180);
+  mode_button = new FlatButton("", Point2i(inner_c - u - done_w, button_h), FlatButton::SECONDARY,
+                               Font::FONT_SMALL);
+  map_done = new FlatButton(_("Done"), Point2i(done_w, button_h), FlatButton::PRIMARY);
+  map_actions->AddWidget(mode_button);
+  map_actions->AddWidget(map_done);
+  map_actions->Pack();
+  // Every map as a grid, filled when first shown (it loads their previews).
+  // The usual map box stays, hidden, to do the work
+  const int grid_h = content_h - 2 * pad - title_h - 3 * u - play_in_loop->GetSizeY() - button_h;
+  map_grid = new PlayersListBox(Point2i(inner_c, std::max(grid_h, 3 * button_h)));
+  map_panel->AddWidget(map_grid);
+  map_box = new MapSelectionBox(Point2i(inner_c, Flat::S(200)), false, !master);
+  map_box->SetDarkTheme();
+  map_box->SetVisible(false);
+  map_box->SetPosition(center_x, top);
+  map_panel->AddWidget(play_in_loop);
+  map_panel->AddWidget(map_actions);
+  map_panel->SetMinHeight(content_h, 1);
+  map_panel->SetPosition(center_x, top);
+  map_panel->SetVisible(false);
+  widgets.AddWidget(map_panel);
+  widgets.AddWidget(map_box);
+
+  // ---- Right: the map (click it to change), then the chat ----
+  const int inner_r = right_w - 2 * pad;
+  FlatPanel *map = new FlatPanel(right_w, pad, u);
+  map->AddWidget(Title(_("Map"), inner_r));
+  map_preview = new PictureWidget(Point2i(inner_r, std::min(inner_r * 9 / 20, content_h / 4)));
+  map->AddWidget(map_preview);
+  map_card = new FlatButton(" ", Point2i(inner_r, button_h), FlatButton::SECONDARY,
+                            Font::FONT_SMALL);
+  map->AddWidget(map_card);
+  map->Pack();
+  map->SetPosition(right_x, top);
+  widgets.AddWidget(map);
+
+  const int chat_top = top + map->GetSizeY() + gap;
+  const int chat_h = top + content_h - chat_top;
+  FlatPanel *chat = new FlatPanel(right_w, pad, u);
+  chat->AddWidget(Title(_("Chat"), inner_r));
+  msg_box = new TalkBox(Point2i(inner_r, std::max(chat_h - 2 * pad - title_h - u, 2 * button_h)),
+                        Flat::F(Font::FONT_SMALL), Font::FONT_BOLD, true);
+  chat->AddWidget(msg_box);
+  chat->SetMinHeight(chat_h);
+  chat->SetPosition(right_x, chat_top);
+  widgets.AddWidget(chat);
+  widgets.Pack();
+  UpdateMapCard();
+}
+
+// Phones in landscape: the chat over a row of team chips on the left; the
+// players, the map and Ready on the right. Changing a team, or the map,
+// happens in the chat's place.
+void NetworkMenu::BuildPhoneLayout()
+{
+  const Surface& window = GetMainWindow();
+  const int W = window.GetWidth(), H = window.GetHeight();
+  const int u = Flat::Unit();
+  const int margin = 3 * u / 2;
+  const int gap = 3 * u / 2;
+  const int pad = 3 * u / 2;
+  const int button_h = Flat::ButtonHeight();
+  const bool master = Network::GetInstance()->IsGameMaster();
+  const int right_w = std::max(Flat::S(230), (W - 2 * margin) * 26 / 100);
+  const int left_w = W - 2 * margin - gap - right_w;
+  const int x0 = margin;
+  const int right_x = W - margin - right_w;
+  const int inner_l = left_w - 2 * pad;
+  const int inner_r = right_w - 2 * pad;
+  chip_h = button_h + u;
+
+  // ---- Header: Leave, the game's name and where it is ----
+  FlatRow *header = new FlatRow(0, u / 2, u, Flat::PANEL);
+  leave = new FlatButton(_("Leave"), Point2i(9 * u, button_h), FlatButton::SECONDARY);
+  header->AddWidget(leave);
+  const int names_w = left_w - u - leave->GetSizeX() - u;
+  VBox *names = new VBox(names_w, false, false, false);
+  names->SetNoBorder();
+  names->SetMargin(0);
+  names->AddWidget(new Label(Network::GetInstance()->GetGameName(), names_w,
+                             Flat::F(Font::FONT_MEDIUM), Font::FONT_BOLD, Flat::TEXT));
+  subtitle = new Label(" ", names_w, Flat::F(Font::FONT_SMALL), Font::FONT_BOLD, Flat::TEXT_DIM);
+  names->AddWidget(subtitle);
+  names->Pack();
+  header->AddWidget(names);
+  header->Pack();
+  header->SetPosition(x0, margin);
+  widgets.AddWidget(header);
+  const int top = margin + header->GetSizeY() + gap;
+  const int bottom = H - margin;
+
+  // ---- The teams, done by the usual box, hidden: the chips show them ----
+  team_box = new NetworkTeamsSelectionBox(Point2i(left_w, Flat::S(200)), false, true);
+  team_box->SetDarkTheme();
+  team_box->SetVisible(false);
+  team_box->SetPosition(x0, top);
+
+  // ---- Bottom left: the team chips ----
+  chips_panel = new FlatPanel(left_w, u, 0);
+  chips_row = new FlatRow(chip_h, 0, u, transparent_color);
+  chips_panel->AddWidget(chips_row);
+  chips_panel->Pack();
+  const int chips_y = bottom - (chip_h + 2 * u);
+  chips_panel->SetPosition(x0, chips_y);
+  const int mid_h = chips_y - gap - top;
+
+  // ---- Left: the chat ----
+  chat_panel = new FlatPanel(left_w, pad, u);
+  msg_box = new TalkBox(Point2i(inner_l, mid_h - 2 * pad), Flat::F(Font::FONT_SMALL),
+                        Font::FONT_BOLD, true);
+  chat_panel->AddWidget(msg_box);
+  chat_panel->SetMinHeight(mid_h);
+  chat_panel->SetPosition(x0, top);
+
+  // ---- In its place: one of our teams ----
+  team_panel = new FlatPanel(left_w, pad, u);
+  team_title = Title(" ", inner_l);
+  team_panel->AddWidget(team_title);
+  FlatRow *pick = new FlatRow(button_h, 0, u, transparent_color);
+  team_prev = new FlatButton("<", Point2i(button_h, button_h));
+  team_flag = new PictureWidget(Point2i(button_h, button_h));
+  team_next = new FlatButton(">", Point2i(button_h, button_h));
+  pick->AddWidget(team_prev);
+  pick->AddWidget(team_flag);
+  pick->AddWidget(team_next);
+  pick->AddWidget(new Label(_("Pick another team"), inner_l - 3 * button_h - 3 * u,
+                            Flat::F(Font::FONT_SMALL), Font::FONT_BOLD, Flat::TEXT_DIM));
+  pick->Pack();
+  team_panel->AddWidget(pick);
+  team_chars = new FlatStepper(_("Characters"), inner_l, 4, 1, 1, 10);
+  team_panel->AddWidget(team_chars);
+  team_ai = new FlatToggle(_("The computer plays this team"), inner_l, false);
+  team_panel->AddWidget(team_ai);
+  FlatRow *team_actions = new FlatRow(button_h, 0, u, transparent_color);
+  const int half = (inner_l - u) / 2;
+  team_remove = new FlatButton(_("Remove team"), Point2i(half, button_h), FlatButton::DANGER);
+  team_done = new FlatButton(_("Done"), Point2i(inner_l - u - half, button_h), FlatButton::PRIMARY);
+  team_actions->AddWidget(team_remove);
+  team_actions->AddWidget(team_done);
+  team_actions->Pack();
+  team_panel->AddWidget(team_actions);
+  team_panel->SetMinHeight(mid_h, 1);
+  team_panel->SetPosition(x0, top);
+  team_panel->SetVisible(false);
+
+  // ---- Or the map and game mode ----
+  map_panel = new FlatPanel(left_w, pad, u);
+  play_in_loop = new FlatToggle(_("Play several times"), inner_l, true);
+  FlatRow *map_actions = new FlatRow(button_h, 0, u, transparent_color);
+  const int done_w = std::min(half, Flat::S(160));
+  mode_button = new FlatButton("", Point2i(inner_l - u - done_w, button_h), FlatButton::SECONDARY,
+                               Font::FONT_SMALL);
+  map_done = new FlatButton(_("Done"), Point2i(done_w, button_h), FlatButton::PRIMARY);
+  map_actions->AddWidget(mode_button);
+  map_actions->AddWidget(map_done);
+  map_actions->Pack();
+  const int map_h = mid_h - 2 * pad - 2 * u - play_in_loop->GetSizeY() - button_h;
+  map_box = new MapSelectionBox(Point2i(inner_l, std::max(map_h, 100)), false, !master);
+  map_box->SetDarkTheme();
+  map_panel->AddWidget(map_box);
+  map_panel->AddWidget(play_in_loop);
+  map_panel->AddWidget(map_actions);
+  map_panel->SetMinHeight(mid_h, 1);
+  map_panel->SetPosition(x0, top);
+  map_panel->SetVisible(false);
+
+  // ---- Right: Ready / Start at the bottom, the map above, players on top ----
+  action_button = new FlatButton(_("Ready"), Point2i(right_w, button_h + u), FlatButton::PRIMARY,
+                                 Font::FONT_MEDIUM);
+  action_button->SetPosition(right_x, bottom - action_button->GetSizeY());
+  map_card = new FlatButton(" ", Point2i(right_w, button_h), FlatButton::DARK, Font::FONT_SMALL);
+  map_card->SetPosition(right_x, action_button->GetPositionY() - u - button_h);
+
+  const int players_h = map_card->GetPositionY() - u - top;
+  FlatPanel *players = new FlatPanel(right_w, pad, u / 2);
+  Label *players_title = Title(_("Players"), inner_r);
+  players->AddWidget(players_title);
+  players_status = new Label(" ", inner_r, Flat::F(Font::FONT_SMALL), Font::FONT_BOLD, Flat::TEXT_DIM);
+  players->AddWidget(players_status);
+  const int list_h = players_h - 2 * pad - players_title->GetSizeY() - players_status->GetSizeY() - u;
+  players_list = new PlayersListBox(Point2i(inner_r, std::max(list_h, button_h)));
+  players->AddWidget(players_list);
+  players->SetMinHeight(players_h);
+  players->SetPosition(right_x, top);
+
+  widgets.AddWidget(chat_panel);
+  widgets.AddWidget(team_panel);
+  widgets.AddWidget(map_panel);
+  widgets.AddWidget(chips_panel);
+  widgets.AddWidget(players);
+  widgets.AddWidget(map_card);
+  widgets.AddWidget(action_button);
+  widgets.AddWidget(team_box);
+  widgets.Pack();
+  UpdateMapCard();
+}
+
+// Phones: the chat, or a team or the map in its place
+void NetworkMenu::ShowLobbyView(lobby_view_t view)
+{
+  if (!map_panel)
+    return;
+  chat_panel->SetVisible(view == LOBBY_CHAT);
+  if (team_panel)
+    team_panel->SetVisible(view == LOBBY_TEAM);
+  map_panel->SetVisible(view == LOBBY_MAP);
+  if (view != LOBBY_TEAM)
+    edited_slot = -1;
+  shown_team.clear();
+  if (view == LOBBY_TEAM)
+    UpdateTeamPanel();
+  RedrawMenu();
+}
+
+// The chips: every team, ours outlined in blue, rebuilt when one changed
+void NetworkMenu::UpdateChips()
+{
+  if (!chips_panel)
+    return;
+  const bool can_add = team_box->CanAddTeam() && !waiting_for_server;
+  std::vector<uint> slots;
+  std::string key = can_add ? "+" : "-";
+  for (uint i = 0; i < team_box->NbSlots(); i++) {
+    TeamBox *box = team_box->Slot(i);
+    Team *t = box->GetTeam();
+    if (!t)
+      continue;
+    slots.push_back(i);
+    key += Format("|%u:%s:%d:%d:%d:%s", i, t->GetId().c_str(), (int)box->IsLocal(),
+                  (int)(box->IsLocal() ? box->IsAI() : t->IsAI()),
+                  box->IsLocal() ? box->GetNbCharacters() : (int)t->GetNbCharacters(),
+                  t->GetPlayerName().c_str());
+  }
+  if (key == shown_chips)
+    return;
+  shown_chips = key;
+
+  chips_row->Clear();
+  chips.clear();
+  const int u = Flat::Unit();
+  const int n = slots.size();
+  const int avail = chips_panel->GetSizeX() - 2 * u;
+  const int plus_w = can_add ? chip_h : 0;
+  const int gaps = std::max(0, n - (can_add ? 0 : 1)) * u;
+  const int chip_w = n ? std::min(Flat::S(210), (avail - plus_w - gaps) / n) : 0;
+  const int icon = chip_h - u;
+  const int text_w = std::max(chip_w - u - icon - u / 2, 10);
+
+  for (int k = 0; k < n; k++) {
+    TeamBox *box = team_box->Slot(slots[k]);
+    Team *t = box->GetTeam();
+    const bool mine = box->IsLocal();
+    FlatRow *chip = new FlatRow(chip_h, u / 2, u / 2,
+                                mine ? Color(110, 182, 255, 80) : Flat::INSET);
+    PictureWidget *flag = new PictureWidget(Point2i(icon, icon));
+    flag->SetSurface(t->GetFlag(), PictureWidget::FIT_SCALING);
+    chip->AddWidget(flag);
+    VBox *text = new VBox(text_w, false, false, false);
+    text->SetNoBorder();
+    text->SetMargin(0);
+    text->AddWidget(new Label(t->GetName(), text_w, Flat::F(Font::FONT_MEDIUM), Font::FONT_BOLD,
+                              Flat::TEXT));
+    bool ai = mine ? box->IsAI() : t->IsAI();
+    std::string who = ai ? _("Computer") : (mine ? _("you") : t->GetPlayerName());
+    int nb = mine ? box->GetNbCharacters() : (int)t->GetNbCharacters();
+    text->AddWidget(new Label(Format("%s  \xC2\xB7  %d", who.c_str(), nb), text_w,
+                              Flat::F(Font::FONT_SMALL), Font::FONT_BOLD, Flat::TEXT_DIM));
+    text->Pack();
+    chip->AddWidget(text);
+    chip->Pack();
+    chips_row->AddWidget(chip);
+    chips.push_back(std::make_pair((Widget*)chip, (int)slots[k]));
+  }
+  if (can_add) {
+    FlatButton *plus = new FlatButton("+", Point2i(chip_h, chip_h), FlatButton::SECONDARY,
+                                      Font::FONT_BIG);
+    chips_row->AddWidget(plus);
+    chips.push_back(std::make_pair((Widget*)plus, -1));
+  }
+  if (chips.empty())
+    chips_row->AddWidget(new Label(_("No team yet"), avail, Flat::F(Font::FONT_SMALL),
+                                   Font::FONT_BOLD, Flat::TEXT_DIM));
+  chips_row->Pack();
+  chips_panel->Pack();
+  chips_panel->NeedRedrawing();
+}
+
+// The team pop-up, from the team it is about
+void NetworkMenu::UpdateTeamPanel()
+{
+  if (!team_panel || edited_slot < 0 || !team_panel->IsVisible())
+    return;
+  TeamBox *box = team_box->Slot(edited_slot);
+  Team *t = box->GetTeam();
+  if (!t || !box->IsLocal()) {  // gone meanwhile
+    ShowLobbyView(LOBBY_CHAT);
+    return;
+  }
+  // Our last team is the one that can be removed
+  const std::list<ConfigTeam> &mine = Network::GetInstance()->GetPlayer().GetTeams();
+  const bool last = !mine.empty() && mine.back().id == t->GetId();
+  std::string key = Format("%s:%d:%d:%d", t->GetId().c_str(), box->GetNbCharacters(),
+                           (int)box->IsAI(), (int)last);
+  if (key == shown_team)
+    return;
+  shown_team = key;
+
+  team_title->SetText(Format(_("%s Team"), t->GetName().c_str()));
+  team_flag->SetSurface(t->GetFlag(), PictureWidget::FIT_SCALING);
+  team_chars->SetMinValue(box->GetMinCharacters());
+  team_chars->SetMaxValue(box->GetMaxCharacters());
+  team_chars->SetValue(box->GetNbCharacters());
+  team_ai->SetValue(box->IsAI());
+  team_remove->SetEnabled(last);
+  team_panel->NeedRedrawing();
+}
+
+void NetworkMenu::UpdateMapCard()
+{
+  if (!map_card)
+    return;
+  std::string text = Format(_("Map: %s"), map_box->GetMapName().c_str());
+  if (text != shown_map) {
+    shown_map = text;
+    map_card->SetText(text);
+    if (map_preview) {
+      map_preview->SetSurface(map_box->GetPreview(), PictureWidget::FIT_SCALING);
+      map_preview->NeedRedrawing();
+    }
+  }
+}
+
+// The desktop map picker: a tile per map (and Random), the selected one
+// tinted; rebuilt when the list of maps changes, retinted otherwise
+void NetworkMenu::UpdateMapGrid()
+{
+  if (!map_grid || !map_panel->IsVisible())
+    return;
+  const uint n = map_box->NbChoices();
+  std::string key = Format("%u", n);
+  for (uint i = 0; i + 1 < n; i++)
+    key += "|" + map_box->ChoiceName(i);
+  const Color selected(110, 182, 255, 90);
+
+  if (key != shown_map_list) {
+    shown_map_list = key;
+    shown_map_choice = -1;
+    map_grid->Clear();
+    map_tiles.clear();
+    const int u = Flat::Unit();
+    const int avail = ((PlayersListBox*)map_grid)->RowWidth();
+    const int cols = std::max(3, (avail + u) / (Flat::S(190) + u));
+    const int tile_w = (avail - (cols - 1) * u) / cols;
+    const int pad = u;
+    const int pic_w = tile_w - 2 * pad;
+    const int pic_h = pic_w * 3 / 5;
+    FlatRow *row = NULL;
+    for (uint i = 0; i < n; i++) {
+      if (i % cols == 0) {
+        row = new FlatRow(0, 0, u, transparent_color);
+        map_grid->AddWidget(row);
+      }
+      FlatPanel *tile = new FlatPanel(tile_w, pad, u / 2, Flat::INSET);
+      PictureWidget *pic = new PictureWidget(Point2i(pic_w, pic_h));
+      pic->SetSurface(map_box->ChoicePreview(i), PictureWidget::FIT_SCALING);
+      tile->AddWidget(pic);
+      tile->AddWidget(new Label(map_box->ChoiceName(i), pic_w, Flat::F(Font::FONT_SMALL),
+                                Font::FONT_BOLD, Flat::TEXT, Text::ALIGN_CENTER_TOP));
+      tile->Pack();
+      row->AddWidget(tile);
+      map_tiles.push_back(std::make_pair(tile, i));
+      if (i % cols == uint(cols - 1) || i + 1 == n)
+        row->Pack();  // once all its tiles are in
+    }
+    map_grid->Pack();
+    map_grid->NeedRedrawing();
+  }
+
+  int choice = map_box->GetSelectedIndex();
+  if (choice != shown_map_choice) {
+    shown_map_choice = choice;
+    for (size_t t = 0; t < map_tiles.size(); t++)
+      map_tiles[t].first->SetFill(int(map_tiles[t].second) == choice ? selected : Flat::INSET);
+    map_grid->NeedRedrawing();
+  }
+}
+
+// Phones: clicks on the chips, the team pop-up and the map card
+bool NetworkMenu::PhoneClick(Widget *w, const Point2i &mousePosition)
+{
+  for (size_t i = 0; i < chips.size(); i++) {
+    if (!PressedOn(chips[i].first, mousePosition))
+      continue;
+    int slot = chips[i].second;
+    if (slot < 0) {
+      team_box->RequestTeam();
+    } else if (team_box->Slot(slot)->IsLocal()) {
+      edited_slot = slot;
+      ShowLobbyView(LOBBY_TEAM);
+    }
+    return true;
+  }
+  if (map_grid && map_panel->IsVisible() && map_grid->Contains(mousePosition)) {
+    for (size_t t = 0; t < map_tiles.size(); t++) {
+      if (PressedOn(map_tiles[t].first, mousePosition)) {
+        if (map_box->CanSelect())
+          map_box->SelectIndex(map_tiles[t].second);
+        UpdateMapGrid();
+        UpdateMapCard();
+        return true;
+      }
+    }
+  }
+  if (!w)
+    return false;
+
+  TeamBox *box = edited_slot >= 0 ? team_box->Slot(edited_slot) : NULL;
+  if (w == map_card) {
+    ShowLobbyView(LOBBY_MAP);
+  } else if (w == map_done || w == team_done) {
+    ShowLobbyView(LOBBY_CHAT);
+  } else if (box && w == team_prev) {
+    team_box->PrevTeam(edited_slot);
+  } else if (box && w == team_next) {
+    team_box->NextTeam(edited_slot);
+  } else if (box && w == team_chars) {
+    box->SetNbCharacters(team_chars->GetValue());
+  } else if (box && w == team_ai) {
+    if (team_ai->GetValue() != box->IsAI())
+      box->SwitchPlayerType();
+  } else if (box && w == team_remove) {
+    team_box->RequestTeamRemoval();
+    ShowLobbyView(LOBBY_CHAT);
+  } else {
+    return false;
+  }
+  UpdateTeamPanel();
+  return true;
+}
+
 NetworkMenu::NetworkMenu()
   : Menu("menu/bg_network", vNo)
   , waiting_for_server(false)
   , last_ready(-1)
   , game_mode(0)
+  , compact(GetMainWindow().GetHeight() < 640)
+  , chat_panel(NULL)
+  , team_panel(NULL)
+  , map_panel(NULL)
+  , chips_panel(NULL)
+  , chips_row(NULL)
+  , map_card(NULL)
+  , map_done(NULL)
+  , team_done(NULL)
+  , team_remove(NULL)
+  , team_prev(NULL)
+  , team_next(NULL)
+  , team_title(NULL)
+  , team_flag(NULL)
+  , team_chars(NULL)
+  , team_ai(NULL)
+  , map_preview(NULL)
+  , map_grid(NULL)
+  , shown_map_choice(-1)
+  , edited_slot(-1)
 {
-  const Surface& window = GetMainWindow();
-  const int u = Flat::Unit();
-  const int margin = 2 * u;
-  const int pad = 2 * u;
-  const int button_h = Flat::ButtonHeight();
-  // The lobby is laid out in a block no bigger than this, centred
-  const int W = std::min(window.GetWidth(), Flat::S(1400) + 2 * margin);
-  const int H = std::min(window.GetHeight(), Flat::S(600) + 2 * margin);
-  const int ox = (window.GetWidth() - W) / 2, oy = (window.GetHeight() - H) / 2;
   const bool master = Network::GetInstance()->IsGameMaster();
-
-  // ---- Header: game name, who we are, Leave ----
-  Label *title = new Label(Network::GetInstance()->GetGameName(), W * 2 / 3,
-                           Flat::F(Font::FONT_BIG), Font::FONT_BOLD, Flat::TEXT,
-                           Text::ALIGN_LEFT_TOP, true);
-  title->SetPosition(ox + margin, oy + margin);
-  widgets.AddWidget(title);
-  subtitle = new Label(" ", W * 2 / 3, Flat::F(Font::FONT_SMALL), Font::FONT_BOLD, Flat::TEXT,
-                       Text::ALIGN_LEFT_TOP, true);
-  subtitle->SetPosition(ox + margin, oy + margin + title->GetSizeY());
-  widgets.AddWidget(subtitle);
-
-  leave = new FlatButton(_("Leave"), Point2i(12 * u, button_h), FlatButton::DARK);
-  leave->SetPosition(ox + W - margin - leave->GetSizeX(), oy + margin);
-  widgets.AddWidget(leave);
-
-  const int top = margin + std::max(title->GetSizeY() + subtitle->GetSizeY(), button_h) + u;
-  const int content_h = H - top - margin;
-  const int right_w = std::min(Flat::S(380), std::max(W * 34 / 100, std::min(W / 2, Flat::S(300))));
-  const int left_w = W - 2 * margin - right_w - 2 * u;
-  const int right_x = ox + W - margin - right_w;
-  const int inner_l = left_w - 2 * pad;
-  const int inner_r = right_w - 2 * pad;
-  const int title_h = Title("X", 10)->GetSizeY(); // measured once, leaked label is tiny
-
-  // ---- Left: teams, then map ----
-  // Room for the "- n +" line and a row of team cards
-  const int card_rows = 1; // 3-4 cards per row; more scroll
-  int teams_h = 3 * u + u + card_rows * (TeamBox::CompactHeight() + u);
-  FlatPanel *teams = new FlatPanel(left_w, pad, u);
-  teams->AddWidget(Title(_("Teams"), inner_l));
-  teams->AddWidget(new Label(_("Click a team's picture to pick another team, the icon under it to "
-                               "switch between human and computer."), inner_l,
-                             Flat::F(Font::FONT_SMALL), Font::FONT_BOLD, Flat::TEXT_DIM));
-  team_box = new NetworkTeamsSelectionBox(Point2i(inner_l, teams_h), false, true);
-  team_box->SetDarkTheme();
-  teams->AddWidget(team_box);
-  teams->SetPosition(ox + margin, oy + top);
-  widgets.AddWidget(teams);
-  widgets.Pack();
-
-  int map_top = teams->GetPositionY() + teams->GetSizeY() + 2 * u;
-  int map_h = oy + H - margin - map_top - 2 * pad - title_h - u;
-  FlatPanel *map = new FlatPanel(left_w, pad, u);
-  map->AddWidget(Title(_("Map"), inner_l));
-  map_box = new MapSelectionBox(Point2i(inner_l, std::max(map_h, 100)), false, !master);
-  map_box->SetDarkTheme();
-  map->AddWidget(map_box);
-  map->SetPosition(ox + margin, map_top);
-  widgets.AddWidget(map);
-
-  // ---- Right, bottom: game mode, play again, start ----
-  FlatPanel *actions = new FlatPanel(right_w, pad, u);
   game_modes = GameMode::ListGameModes();
   const std::string &current = Config::GetInstance()->GetGameMode();
   for (size_t i = 0; i < game_modes.size(); i++)
     if (game_modes[i].first == current)
       game_mode = i;
-  mode_button = new FlatButton("", Point2i(inner_r, button_h), FlatButton::SECONDARY,
-                               Font::FONT_SMALL);
-  actions->AddWidget(mode_button);
-  play_in_loop = new FlatToggle(_("Play several times"), inner_r, true);
-  actions->AddWidget(play_in_loop);
-  action_button = new FlatButton(_("Ready"), Point2i(inner_r, button_h + u), FlatButton::PRIMARY,
-                                 Font::FONT_MEDIUM);
-  actions->AddWidget(action_button);
-  actions->Pack();
-  actions->SetPosition(right_x, oy + H - margin - actions->GetSizeY());
-  widgets.AddWidget(actions);
+
+  if (compact)
+    BuildPhoneLayout();
+  else
+    BuildDesktopLayout();
   ShowGameMode();
-
-  // ---- Right, top: players, chat ----
-  // Short screens (phones): one row, the rest scrolls, so the chat has room
-  const int players_h = window.GetHeight() < 640 ? button_h + 2 * u
-                      : std::max(2 * button_h, std::min(4 * button_h, content_h * 20 / 100));
-  FlatPanel *players = new FlatPanel(right_w, pad, u);
-  players->AddWidget(Title(_("Players"), inner_r));
-  players_status = new Label(" ", inner_r, Flat::F(Font::FONT_SMALL), Font::FONT_BOLD, Flat::TEXT_DIM);
-  players->AddWidget(players_status);
-  players_list = new PlayersListBox(Point2i(inner_r, players_h));
-  players->AddWidget(players_list);
-  players->SetPosition(right_x, oy + top);
-  widgets.AddWidget(players);
-  widgets.Pack();
-
-  int chat_top = players->GetPositionY() + players->GetSizeY() + 2 * u;
-  int chat_h = actions->GetPositionY() - 2 * u - chat_top - 2 * pad - title_h - u;
-  FlatPanel *chat = new FlatPanel(right_w, pad, u);
-  chat->AddWidget(Title(_("Chat"), inner_r));
-  msg_box = new TalkBox(Point2i(inner_r, std::max(chat_h, 2 * button_h)),
-                        Flat::F(Font::FONT_SMALL), Font::FONT_BOLD, true);
-  chat->AddWidget(msg_box);
-  chat->SetPosition(right_x, chat_top);
-  widgets.AddWidget(chat);
 
   if (!Network::GetInstance()->IsServer()) {
     // First %s will be replaced with the name of the network game,
@@ -332,18 +800,24 @@ void NetworkMenu::UpdatePlayers()
   const int row_w = ((PlayersListBox*)players_list)->RowWidth();
   const int pad = u;
   const int status_w = std::max(10 * u, 70);
-  const int text_w = row_w - 2 * pad - status_w - u;
+  // Narrow lists: the status on a line of its own, under the name
+  const bool stacked = row_w - 2 * pad - status_w - u < Flat::S(170);
+  const int text_w = stacked ? row_w - 2 * pad : row_w - 2 * pad - status_w - u;
   for (size_t i = 0; i < rows.size(); i++) {
     FlatRow *row = new FlatRow(0, pad, u);
     VBox *text = new VBox(text_w, false, false, false);
     text->SetNoBorder();
     text->SetMargin(0);
     text->AddWidget(new Label(rows[i].name, text_w, Flat::F(Font::FONT_MEDIUM), Font::FONT_BOLD, Flat::TEXT));
+    if (stacked && rows[i].status != " ")
+      text->AddWidget(new Label(rows[i].status, text_w, Flat::F(Font::FONT_SMALL), Font::FONT_BOLD,
+                                rows[i].color));
     text->AddWidget(new Label(rows[i].teams, text_w, Flat::F(Font::FONT_SMALL), Font::FONT_BOLD, Flat::TEXT_DIM));
     text->Pack(); // boxes measure their children before packing them
     row->AddWidget(text);
-    row->AddWidget(new Label(rows[i].status, status_w, Flat::F(Font::FONT_SMALL), Font::FONT_BOLD,
-                             rows[i].color, Text::ALIGN_RIGHT_TOP));
+    if (!stacked)
+      row->AddWidget(new Label(rows[i].status, status_w, Flat::F(Font::FONT_SMALL), Font::FONT_BOLD,
+                               rows[i].color, Text::ALIGN_RIGHT_TOP));
     row->Pack();
     players_list->AddWidget(row);
   }
@@ -354,6 +828,8 @@ void NetworkMenu::UpdatePlayers()
 void NetworkMenu::OnClickUp(const Point2i &mousePosition, int button)
 {
   Widget *w = widgets.ClickUp(mousePosition, button);
+  if (map_panel && PhoneClick(w, mousePosition))
+    return;
   if (!w)
     return;
   if (w == leave) {
@@ -378,8 +854,12 @@ void NetworkMenu::RequestSavedTeams()
   std::list<ConfigTeam>::const_iterator it;
 
   if (team_list.size() > 0) {
+    const std::string &nick = Config::GetInstance()->GetNetworkNickname();
     for (it = team_list.begin(); it != team_list.end(); it++) {
-      ActionHandler::GetInstance()->NewRequestTeamAction(*it);
+      ConfigTeam team = *it;
+      if (!nick.empty())  // the name typed in the Network Game menu
+        team.player_name = nick;
+      ActionHandler::GetInstance()->NewRequestTeamAction(team);
     }
   } else {
     team_box->RequestTeam();
@@ -517,6 +997,11 @@ void NetworkMenu::key_ok()
 
 bool NetworkMenu::signal_cancel()
 {
+  // Phones: Back closes a team or the map first
+  if (map_panel && !chat_panel->IsVisible()) {
+    ShowLobbyView(LOBBY_CHAT);
+    return false;
+  }
   Network::Disconnect();
   return true;
 }
@@ -527,6 +1012,12 @@ void NetworkMenu::Draw(const Point2i& /*mousePosition*/)
     UpdatePlayers();
   else
     close_menu = true;
+  if (!close_menu) {
+    UpdateMapGrid();
+    UpdateChips();
+    UpdateTeamPanel();
+    UpdateMapCard();
+  }
   ActionHandler * action_handler = ActionHandler::GetInstance();
   action_handler->ExecFrameLessActions();
 

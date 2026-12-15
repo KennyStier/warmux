@@ -209,6 +209,7 @@ void MapSelectionBox::UpdateMapInfo(PictureWidget * widget, uint index, bool sel
 
   // If selected update general information
   if (selected) {
+    selected_preview = basic->ReadPreview();
     map_name_label->SetText(basic->ReadFullMapName());
     map_author_label->SetText(basic->ReadAuthorInfo());
   }
@@ -225,6 +226,7 @@ void MapSelectionBox::UpdateRandomMapInfo(PictureWidget * widget, bool selected)
 
   // If selected update general information
   if (selected) {
+    selected_preview = random_map_preview;
     map_name_label->SetText(_("Random map"));
     map_author_label->SetText(_("Choose randomly between the different maps"));
   }
@@ -305,6 +307,27 @@ void MapSelectionBox::ChangeMapListCallback(const std::vector<uint>& index_list)
   for (uint i=0; i<index_list.size(); i++) {
     common[i] = local[index_list[i]];
   }
+}
+
+std::string MapSelectionBox::ChoiceName(uint index) const
+{
+  if (index >= common.size())
+    return _("Random map");
+  InfoMapBasicAccessor *basic = common[index]->LoadBasicInfo();
+  return basic ? basic->ReadFullMapName() : common[index]->GetRawName();
+}
+
+Surface MapSelectionBox::ChoicePreview(uint index) const
+{
+  if (index >= common.size())
+    return random_map_preview;
+  InfoMapBasicAccessor *basic = common[index]->LoadBasicInfo();
+  return basic ? basic->ReadPreview() : Surface();
+}
+
+std::string MapSelectionBox::GetMapName() const
+{
+  return map_name_label->GetText();
 }
 
 void MapSelectionBox::AllowSelection()

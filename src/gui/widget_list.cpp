@@ -189,7 +189,10 @@ Widget* WidgetList::GetNextWidget(const Widget *w, bool loop) const
 {
   Widget *r = NULL;
 
-  ASSERT(!w || !w->IsWidgetBrowser());
+  // Focus can be on a container (a click on a row of buttons focuses the
+  // row): go on from its last widget
+  if (w && w->IsWidgetBrowser() && w->GetLastWidget())
+    w = w->GetLastWidget();
 
   MSG_DBG_RTTI("widgetlist", "%p::GetNextWidget(%s:%p)",
                this, typeid(w).name(), w);
@@ -250,7 +253,9 @@ Widget* WidgetList::GetNextWidget(const Widget *w, bool loop) const
     }
   }
 
-  ASSERT(!r || !r->IsWidgetBrowser());
+  // The next one can be a container: its first widget
+  if (r && r->IsWidgetBrowser())
+    r = r->GetFirstWidget();
 
   MSG_DBG_RTTI("widgetlist", "%p::GetNextWidget(%s:%p) ==> %s%p",
                this, typeid(w).name(), w, typeid(r).name(), r);
@@ -301,6 +306,9 @@ Widget* WidgetList::GetPreviousWidget(const Widget *w, bool loop) const
     }
   }
 
+  // The previous one can be a container: its last widget
+  if (r && r->IsWidgetBrowser())
+    r = r->GetLastWidget();
   return r;
 }
 
@@ -334,6 +342,13 @@ bool WidgetList::SendKey(const SDL_Keysym & key)
 bool WidgetList::Update(const Point2i& mousePosition,
                         const Point2i& lastMousePosition)
 {
+  // A hidden container hides what it holds (and leaves its place to what
+  // is shown there instead)
+  if (!IsVisible()) {
+    need_redrawing = false;
+    return false;
+  }
+
   Rectanglei clip;
   Rectanglei wlr = GetClip(clip);
   if (!wlr.GetSizeX() || !wlr.GetSizeY())
@@ -378,6 +393,8 @@ void WidgetList::Draw(const Point2i &mousePosition)
       w != widget_list.end();
       w++)
   {
+    if (!(*w)->IsVisible())
+      continue;
     Rectanglei r((*w)->GetPosition(), (*w)->GetSize());
     r.Clip(wlr);
 
