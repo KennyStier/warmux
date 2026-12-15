@@ -91,7 +91,8 @@ Client::~Client()
 
       if (version != "") {
 	nb_server[ version ]--;
-	DPRINT(INFO, "Game server left: \"%s\" (%s), %d left for %s",
+	// Always logged, even without verbose: what the lobby lists
+	DPRINTMSG(stdout, "Game server left: \"%s\" (%s), %d left for %s",
 	       options.GetGameName().c_str(), version.c_str(),
 	       nb_server[ version ], version.c_str());
 	NotifyServers( false );
@@ -190,8 +191,9 @@ bool Client::RegisterWarmuxServer()
   }
   close(lfd);
 
-  // Not the whole address in the logs: players host games from home
-  DPRINT(INFO, "Game server registered: \"%s\" (%s) at %i.%i.%i.x:%i, %d for %s",
+  // Always logged, even without verbose: what the lobby lists. Not the
+  // whole address: players host games from home
+  DPRINTMSG(stdout, "Game server registered: \"%s\" (%s) at %i.%i.%i.x:%i, %d for %s",
          game_name.c_str(), version.c_str(), (int)str_ip[0], (int)str_ip[1],
          (int)str_ip[2], port, nb_server[ version ], version.c_str());
   if (!SendStr("OK"))
