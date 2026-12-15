@@ -30,7 +30,15 @@ Both run as sandboxed systemd services with throwaway users
     systemctl enable --now warmux-index warmux-game
 
 `versions=` in `index_server.conf` must list every game version the lobby
-accepts; add new versions there when releasing. The dedicated game server
-only accepts clients of its own version, so rebuild it on each release.
+accepts, and the dedicated game server only accepts clients of its own
+version, so both change on each release. `tools/release.sh` does it: it
+adds the new version to `versions=` and runs
+
+    tools/servers/deploy/deploy-stable.sh [tag]
+
+which builds both servers from the tag (default: the newest release) on
+the server, keeps the previous binaries as `*-<version>.bak`, installs the
+configuration and services from the tag, and restarts them. The testing
+servers (`deploy-testing.sh`) follow the dev branch the same way.
 
 Check: `warmux-list-games -n 12.0.4` should list "Public Battle".
