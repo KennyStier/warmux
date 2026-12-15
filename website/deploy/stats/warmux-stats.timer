@@ -1,0 +1,9 @@
+[Unit]
+Description=Record the Warmux statistics once a day, after midnight UTC
+
+[Timer]
+OnCalendar=*-*-* 00:20:00 UTC
+Persistent=true
+
+[Install]
+WantedBy=timers.target

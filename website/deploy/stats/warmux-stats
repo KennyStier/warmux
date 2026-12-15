@@ -1,0 +1,358 @@
+#!/usr/bin/python3
+# Warmux statistics, kept on the server (nothing is published):
+#
+#   warmux-stats collect     add every finished day not recorded yet
+#                            (warmux-stats.timer, daily)
+#   warmux-stats show [N]    the last N days (default 14), and totals
+#
+# Per day (UTC), from:
+# - the game servers' logs (journal of warmux-game, warmux-game-testing):
+#   players joining, distinct players and first-time players (by the tag
+#   the servers log instead of an address, "90.163.13.x #3fa2c19b"),
+#   battles started, connections refused for being another version
+# - the index servers' hourly files: game list requests per version, and
+#   how many found no game for their version
+# - GitHub's download counts of the release files, by release and
+#   platform (a daily snapshot; downloads are the change since the last)
+# - Caddy's access log of warmux.net (addresses masked to their network
+#   when written): F-Droid APK downloads and clients, Flatpak install links
+#   and update checks, site visitors. "Clients" and "visitors" count
+#   networks (/24), so they undercount people behind the same one.
+#
+# Player tags: older journal entries have full addresses; they are tagged
+# here with the same key and hash as the game servers use now
+# (/etc/warmux/ip-key, SipHash-2-4), so a player keeps one tag. Only tags
+# are stored, never addresses.
+import datetime as dt
+import glob
+import json
+import os
+import re
+import subprocess
+import sys
+import urllib.request
+
+STATE = os.environ.get("WARMUX_STATS_DIR", "/var/lib/warmux-stats") + "/stats.json"
+KEY_FILE = os.environ.get("WARMUX_IP_KEY", "/etc/warmux/ip-key")
+INDEX_DIRS = {"public": "/var/lib/private/warmux-index",
+              "testing": "/var/lib/private/warmux-index-testing"}
+GAME_UNITS = {"public": "warmux-game", "testing": "warmux-game-testing"}
+CADDY_LOGS = "/var/log/caddy/warmux.net.log*"
+RELEASES = "https://api.github.com/repos/KennyStier/warmux/releases?per_page=100"
+FIRST_DAY = dt.date(2026, 11, 14)   # Public Battle's first day
+
+# ---------------------------------------------------------------- tags
+
+def siphash24(key, data):
+    M = (1 << 64) - 1
+    rotl = lambda x, b: ((x << b) | (x >> (64 - b))) & M
+    k0 = int.from_bytes(key[:8], "little")
+    k1 = int.from_bytes(key[8:16], "little")
+    v = [k0 ^ 0x736f6d6570736575, k1 ^ 0x646f72616e646f6d,
+         k0 ^ 0x6c7967656e657261, k1 ^ 0x7465646279746573]
+
+    def rnd():
+        v[0] = (v[0] + v[1]) & M; v[1] = rotl(v[1], 13); v[1] ^= v[0]; v[0] = rotl(v[0], 32)
+        v[2] = (v[2] + v[3]) & M; v[3] = rotl(v[3], 16); v[3] ^= v[2]
+        v[0] = (v[0] + v[3]) & M; v[3] = rotl(v[3], 21); v[3] ^= v[0]
+        v[2] = (v[2] + v[1]) & M; v[1] = rotl(v[1], 17); v[1] ^= v[2]; v[2] = rotl(v[2], 32)
+
+    n = len(data) - len(data) % 8
+    for i in range(0, n, 8):
+        m = int.from_bytes(data[i:i + 8], "little")
+        v[3] ^= m; rnd(); rnd(); v[0] ^= m
+    b = (len(data) & 0xff) << 56 | int.from_bytes(data[n:], "little")
+    v[3] ^= b; rnd(); rnd(); v[0] ^= b
+    v[2] ^= 0xff
+    for _ in range(4):
+        rnd()
+    return v[0] ^ v[1] ^ v[2] ^ v[3]
+
+
+_key = None
+
+def tag_of(address):
+    """The tag the game servers log for an address ("#3fa2c19b"); an
+    address already logged as a tag ("90.163.13.x #3fa2c19b") is kept."""
+    global _key
+    m = re.search(r"#([0-9a-f]{8})$", address)
+    if m:
+        return m.group(1)
+    if _key is None:
+        with open(KEY_FILE, "rb") as f:
+            _key = f.read(16)
+    return "%08x" % (siphash24(_key, address.encode()) & 0xffffffff)
+
+# ------------------------------------------------------- game servers
+
+JOIN = re.compile(r"New client connected: .* \(([^()]*)\) - total: \d+\s*$")
+BATTLE = re.compile(r"\] battle started with (\d+) players")
+WRONG = re.compile(r"Client disconnected: wrong version (\S+)")
+
+
+def journal(unit, day):
+    nxt = day + dt.timedelta(days=1)
+    out = subprocess.run(
+        ["journalctl", "-q", "-u", unit, "-o", "cat",
+         "--since", day.isoformat() + " 00:00:00", "--until", nxt.isoformat() + " 00:00:00"],
+        capture_output=True, text=True, errors="replace").stdout
+    return out.splitlines()
+
+
+def game_day(unit, day, seen):
+    joins, tags, battles, wrong = 0, set(), 0, {}
+    for line in journal(unit, day):
+        m = JOIN.search(line)
+        if m:
+            joins += 1
+            tags.add(tag_of(m.group(1)))
+            continue
+        if BATTLE.search(line):
+            battles += 1
+            continue
+        m = WRONG.search(line)
+        if m:
+            wrong[m.group(1)] = wrong.get(m.group(1), 0) + 1
+    new = sorted(t for t in tags if t not in seen)
+    for t in new:
+        seen[t] = day.isoformat()
+    return {"joins": joins, "players": len(tags), "new_players": len(new),
+            "battles": battles, "wrong_version": wrong}
+
+# ------------------------------------------------------ index servers
+
+def index_days(directory):
+    """{day: {version: [requests, found nothing]}} from the hourly files.
+    A row stamped hh:00 counts the hour before it."""
+    days = {}
+    for path in glob.glob(directory + "/*__hourly"):
+        with open(path, errors="replace") as f:
+            for line in f:
+                if line.startswith("#"):
+                    continue
+                p = line.split()
+                try:
+                    when = dt.datetime.strptime(p[0] + " " + p[1], "%Y-%m-%d %H:%M:%S")
+                    nver = int(p[6])
+                except (IndexError, ValueError):
+                    continue
+                day = (when - dt.timedelta(hours=1)).date().isoformat()
+                for i in range(nver):
+                    q = p[7 + 5 * i: 12 + 5 * i]
+                    if len(q) < 5:
+                        break
+                    v = days.setdefault(day, {}).setdefault(q[0], [0, 0])
+                    v[0] += int(q[3]); v[1] += int(q[4])
+    return days
+
+# --------------------------------------------------------------- GitHub
+
+def platform(name):
+    for suffix, plat in ((".apk", "android"), ("-setup.exe", "windows"), (".zip", "windows"),
+                         (".flatpak", "flatpak"), (".deb", "deb"), (".rpm", "rpm"),
+                         (".pkg.tar.zst", "arch")):
+        if name.endswith(suffix):
+            return plat
+    return "other"
+
+
+def github_counts():
+    """{release tag: {platform: downloads so far}} for releases (not the
+    testing pre-release, whose files are replaced by each build)."""
+    req = urllib.request.Request(RELEASES, headers={
+        "Accept": "application/vnd.github+json", "User-Agent": "warmux.net-stats"})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        releases = json.load(r)
+    counts = {}
+    for rel in releases:
+        if rel.get("prerelease") or rel.get("draft"):
+            continue
+        c = counts.setdefault(rel["tag_name"], {})
+        for a in rel.get("assets", []):
+            plat = platform(a["name"])
+            c[plat] = c.get(plat, 0) + a.get("download_count", 0)
+    return counts
+
+# --------------------------------------------------------- warmux.net
+
+FDROID_INDEX = re.compile(r"/repo/(entry\.jar|entry\.json|index-v1\.jar|index-v2\.json|index\.jar)$")
+
+
+def caddy_days(wanted):
+    """{day: counters} for the days in `wanted`, from Caddy's access logs."""
+    days = {}
+    for path in sorted(glob.glob(CADDY_LOGS)):
+        opener = open
+        if path.endswith(".gz"):
+            import gzip
+            opener = gzip.open
+        with opener(path, "rt", errors="replace") as f:
+            for line in f:
+                try:
+                    e = json.loads(line)
+                    day = dt.datetime.fromtimestamp(e["ts"], dt.timezone.utc).date().isoformat()
+                    if day not in wanted:
+                        continue
+                    req = e["request"]
+                    status = int(e.get("status", 0))
+                    uri = req.get("uri", "").split("?")[0]
+                    ip = req.get("remote_ip", "")
+                except (ValueError, KeyError, TypeError):
+                    continue
+                if req.get("method") not in ("GET", "HEAD") or status >= 400:
+                    continue
+                d = days.setdefault(day, {"site_visitors": set(), "fdroid": {}, "flatpak": {
+                    "install_links": {}, "update_checks": set()}})
+                if uri == "/":
+                    d["site_visitors"].add(ip)
+                elif uri.endswith(".flatpakref"):
+                    n = uri.rsplit("/", 1)[-1]
+                    d["flatpak"]["install_links"][n] = d["flatpak"]["install_links"].get(n, 0) + 1
+                elif uri.startswith("/flatpak/repo/summary"):
+                    d["flatpak"]["update_checks"].add(ip)
+                elif "/fdroid/repo/" in uri:
+                    repo = "testing" if uri.startswith("/testing/") else "stable"
+                    r = d["fdroid"].setdefault(repo, {"apk_downloads": 0, "clients": set()})
+                    if uri.endswith(".apk") and status in (200, 206):
+                        r["apk_downloads"] += 1
+                    elif FDROID_INDEX.search(uri):
+                        r["clients"].add(ip)
+    for d in days.values():   # sets -> counts
+        d["site_visitors"] = len(d["site_visitors"])
+        d["flatpak"]["update_checks"] = len(d["flatpak"]["update_checks"])
+        for r in d["fdroid"].values():
+            r["clients"] = len(r["clients"])
+    return days
+
+# --------------------------------------------------------------- state
+
+def load():
+    try:
+        with open(STATE) as f:
+            return json.load(f)
+    except FileNotFoundError:
+        return {"days": {}, "seen": {"public": {}, "testing": {}}, "github": {}}
+
+
+def save(state):
+    tmp = STATE + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(state, f, indent=1, sort_keys=True)
+    os.replace(tmp, STATE)
+
+
+def collect():
+    state = load()
+    today = dt.datetime.now(dt.timezone.utc).date()
+    days = state["days"]
+    todo = []
+    d = FIRST_DAY
+    while d < today:
+        if d.isoformat() not in days:
+            todo.append(d)
+        d += dt.timedelta(days=1)
+
+    index = {k: index_days(v) for k, v in INDEX_DIRS.items()}
+    web = caddy_days({x.isoformat() for x in todo})
+    for day in todo:
+        k = day.isoformat()
+        days[k] = {
+            "public": game_day(GAME_UNITS["public"], day, state["seen"]["public"]),
+            "testing": game_day(GAME_UNITS["testing"], day, state["seen"]["testing"]),
+            "lobby": {n: index[n].get(k, {}) for n in index},
+            "web": web.get(k),
+        }
+
+    # GitHub: today's totals; yesterday's downloads are the change since
+    # the last snapshot (the first snapshot only sets the starting point)
+    try:
+        counts = github_counts()
+    except OSError as e:
+        print("GitHub: %s" % e, file=sys.stderr)
+        counts = None
+    if counts is not None:
+        last = state["github"].get("totals")
+        if last is not None:
+            delta = {}
+            for tag, plats in counts.items():
+                for plat, n in plats.items():
+                    diff = n - last.get(tag, {}).get(plat, 0)
+                    if diff > 0:
+                        delta.setdefault(tag, {})[plat] = diff
+            y = (today - dt.timedelta(days=1)).isoformat()
+            if y in days:
+                prev = days[y].get("downloads") or {}
+                for tag, plats in delta.items():
+                    for plat, n in plats.items():
+                        prev.setdefault(tag, {})[plat] = prev.get(tag, {}).get(plat, 0) + n
+                days[y]["downloads"] = prev
+        state["github"] = {"totals": counts, "as_of": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")}
+
+    save(state)
+    print("recorded %d day(s); %d in all" % (len(todo), len(days)))
+
+# ---------------------------------------------------------------- show
+
+def show(n):
+    state = load()
+    days = sorted(state["days"])[-n:]
+    if not days:
+        print("No days recorded yet: run warmux-stats collect")
+        return
+    print("Public Battle and Testing Battle (players: distinct tags)")
+    print("%-10s  %5s %7s %4s %7s %6s   %5s %7s %7s" % (
+        "day", "joins", "players", "new", "battles", "refused", "t:join", "t:plyrs", "t:batt"))
+    for k in days:
+        p, t = state["days"][k]["public"], state["days"][k]["testing"]
+        print("%-10s  %5d %7d %4d %7d %6d   %5d %7d %7d" % (
+            k, p["joins"], p["players"], p["new_players"], p["battles"],
+            sum(p["wrong_version"].values()), t["joins"], t["players"], t["battles"]))
+
+    print("\nLobby: game list requests (found nothing) per version")
+    for k in days:
+        lob = state["days"][k]["lobby"]
+        parts = ["%s %d (%d)" % (v, c[0], c[1]) for name in ("public", "testing")
+                 for v, c in sorted(lob.get(name, {}).items())]
+        print("%-10s  %s" % (k, ", ".join(parts) or "-"))
+
+    print("\nDownloads from GitHub (that day; the first day of counting has none)")
+    for k in days:
+        dl = state["days"][k].get("downloads") or {}
+        parts = ["%s: %s" % (tag, " ".join("%s %d" % pc for pc in sorted(p.items())))
+                 for tag, p in sorted(dl.items())]
+        print("%-10s  %s" % (k, "; ".join(parts) or "-"))
+
+    print("\nwarmux.net (counted by network)")
+    print("%-10s  %8s %9s %9s %9s %9s %9s" % (
+        "day", "visitors", "fd:apks", "fd:users", "fdT:apks", "fp:links", "fp:checks"))
+    for k in days:
+        w = state["days"][k].get("web")
+        if not w:
+            print("%-10s  %s" % (k, "- (not logged yet)"))
+            continue
+        fs, ft = w["fdroid"].get("stable", {}), w["fdroid"].get("testing", {})
+        print("%-10s  %8d %9d %9d %9d %9d %9d" % (
+            k, w["site_visitors"], fs.get("apk_downloads", 0), fs.get("clients", 0),
+            ft.get("apk_downloads", 0), sum(w["flatpak"]["install_links"].values()),
+            w["flatpak"]["update_checks"]))
+
+    totals = state.get("github", {}).get("totals", {})
+    if totals:
+        print("\nAll-time GitHub downloads, as of %s" % state["github"]["as_of"])
+        for tag in sorted(totals, key=lambda t: [int(x) for x in re.findall(r"\d+", t)]):
+            p = totals[tag]
+            print("  %-8s %5d  (%s)" % (tag, sum(p.values()),
+                                        " ".join("%s %d" % pc for pc in sorted(p.items()))))
+    seen = state["seen"]["public"]
+    print("\nDistinct players on Public Battle since %s: %d" % (FIRST_DAY, len(seen)))
+
+
+if __name__ == "__main__":
+    cmd = sys.argv[1] if len(sys.argv) > 1 else "show"
+    if cmd == "collect":
+        collect()
+    elif cmd == "show":
+        show(int(sys.argv[2]) if len(sys.argv) > 2 else 14)
+    else:
+        print(__doc__ or "usage: warmux-stats collect | show [days]")
+        sys.exit(1)

@@ -1,0 +1,21 @@
+[Unit]
+Description=Record yesterday's Warmux statistics (game servers, lobby, downloads)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/warmux-stats collect
+# Root: it reads the game servers' journal, the index servers' private
+# folders and the key for the player tags, and writes only its own folder
+StateDirectory=warmux-stats
+StateDirectoryMode=0700
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX

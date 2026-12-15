@@ -109,6 +109,33 @@ is served.
 Back up `/var/lib/warmux-flatpak/gnupg`: with a new key, everyone would
 have to add the repository again.
 
+## Statistics
+
+`warmux-stats` keeps daily statistics on the server, for us (nothing is
+published): players, battles and refused versions on Public Battle and
+Testing Battle; game list requests per version on the lobby; downloads per
+release and platform from GitHub; F-Droid APK downloads and clients,
+Flatpak install links and update checks, and visitors, from the site's
+access log. See them with
+
+    ssh warmux-vps warmux-stats show 30
+
+It runs every night (`warmux-stats.timer`, 00:20 UTC) and records each
+finished day once, into `/var/lib/warmux-stats/stats.json`.
+
+No full address is kept anywhere: the game servers log a player as their
+network and a keyed tag (`90.163.13.x #3fa2c19b`, see
+`tools/servers/deploy/README.md`), the statistics store only tags, and
+Caddy masks addresses to their network as it writes its log. Older game
+server log entries still have full addresses until the journal drops them;
+warmux-stats tags those with the same key, so players keep one tag.
+
+    install -m755 deploy/stats/warmux-stats /usr/local/bin/
+    install -m644 deploy/stats/warmux-stats.service deploy/stats/warmux-stats.timer /etc/systemd/system/
+    systemctl daemon-reload
+    systemctl enable --now warmux-stats.timer
+    systemctl start warmux-stats    # the first run goes back to 2026-11-14
+
 ## Publishing changes
 
     rsync -a --delete index.html assets testing warmux-vps:/var/www/warmux.net/

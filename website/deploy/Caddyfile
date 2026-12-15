@@ -12,6 +12,28 @@
 
 warmux.net {
 	root * /var/www/warmux.net
+
+	# Access log, read by warmux-stats. Addresses are masked to their
+	# network (/24, /48) as they are written, and request headers (cookies,
+	# user agents) left out; rolled files are kept for 90 days
+	log {
+		output file /var/log/caddy/warmux.net.log {
+			roll_size 20MiB
+			roll_keep_for 2160h
+		}
+		format filter {
+			wrap json
+			fields {
+				request>remote_ip ip_mask {
+					ipv4 24
+					ipv6 48
+				}
+				request>headers delete
+				request>tls delete
+				resp_headers delete
+			}
+		}
+	}
 	# Caddy's usual list of types to compress, plus the game's WebAssembly
 	# (6.7 MB, 1.8 MB with zstd)
 	encode zstd gzip {
