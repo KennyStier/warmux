@@ -60,6 +60,7 @@ protected:
   virtual bool Run();         // Main loop
 
   bool IsAnythingMoving() const;
+  void PassAbandonedTurn();
   void MainLoop();
   void ApplyDiseaseDamage() const;
   int  NbrRemainingTeams() const;

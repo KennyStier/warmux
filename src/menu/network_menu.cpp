@@ -1032,7 +1032,9 @@ void NetworkMenu::Draw(const Point2i& /*mousePosition*/)
   static Uint32 autoplay_next = 0;
   static bool autoplay_ai = false;
   const char *autoplay = SDL_getenv("WARMUX_TEST_AUTOPLAY");
-  if (autoplay && SDL_GetTicks() > autoplay_next
+  // Not while waiting for the host, which draws the menu too: players can't
+  // press Ready again then
+  if (autoplay && !waiting_for_server && SDL_GetTicks() > autoplay_next
       && Network::GetInstance()->IsConnected()) {
     autoplay_next = SDL_GetTicks() + 3000;
     if (!autoplay_ai) {

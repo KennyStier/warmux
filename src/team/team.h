@@ -72,6 +72,8 @@ private:
   Weapon *active_weapon;
   uint current_turn;
   bool abandoned;
+  uint abandoned_frame;
+  uint abandoned_actions;
   WeaponsList * weapons_list;
 
   // Colors
@@ -204,8 +206,19 @@ public:
   void SetCustomCharactersNamesFromAction(Action *a);
   void PushCustomCharactersNamesIntoAction(Action *a) const;
 
-  void Abandon() { abandoned = true; }
-  bool IsAbandoned() { return abandoned; }
+  // The player left. What they sent before that may still be waiting in the
+  // action queue: they keep their turn until frame 'last_frame' has been
+  // played (see ActionHandler::GetReceived), after which 'unfinished'
+  // actions remain of a frame that will never be complete.
+  void Abandon(uint last_frame, uint unfinished)
+  {
+    abandoned = true;
+    abandoned_frame = last_frame;
+    abandoned_actions = unfinished;
+  }
+  bool IsAbandoned() const { return abandoned; }
+  uint GetAbandonedFrame() const { return abandoned_frame; }
+  uint GetAbandonedActions() const { return abandoned_actions; }
 
   // Color management
   const Color& GetColor() const { return team_color; };
