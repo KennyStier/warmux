@@ -874,6 +874,32 @@ void Game::MessageEndOfGame() const
 }
 
 
+// When the player who has the turn left, the first team gets it. Everybody
+// must do this at the same frame: after the last one the player sent, even
+// if the next frames, by whoever has the turn now, are already there.
+void Game::PassAbandonedTurn()
+{
+  const Team& team = ActiveTeam();
+  ActionHandler *handler = ActionHandler::GetInstance();
+
+  if (!team.IsAbandoned()
+      // The difference, as the counter may wrap
+      || int(handler->GetFramesExecuted() - team.GetAbandonedFrame()) < 0)
+    return;
+
+  // They left in the middle of a frame: nobody will complete it
+  if (handler->GetFramesExecuted() == team.GetAbandonedFrame())
+    handler->DropActions(team.GetAbandonedActions());
+
+  const std::string team_id = team.GetId();
+  GetTeamsList().DelTeam(team_id);
+  if (Network::GetInstance()->network_menu)
+    Network::GetInstance()->network_menu->DelTeamCallback(team_id);
+  // The first team now has the turn; if it's our AI it must know
+  if (!GetTeamsList().GetPlayingList().empty())
+    ActiveTeam().RestartAITurn();
+}
+
 void Game::MainLoop()
 {
   static bool draw = true;
@@ -1026,6 +1052,7 @@ void Game::MainLoop()
     if (draw)
       ActiveTeam().RefreshAI();
     ActionHandler::GetInstance()->ExecFrameLessActions();
+    PassAbandonedTurn();
 
     bool is_turn_master = Network::GetInstance()->IsTurnMaster();
     if (is_turn_master) {
@@ -1053,16 +1080,6 @@ void Game::MainLoop()
       }
     } else {
       SDL_Delay(1);
-      // Do we wait for a player who has left?
-      if (ActiveTeam().IsAbandoned()) {
-        const std::string & team_id = ActiveTeam().GetId();
-        GetTeamsList().DelTeam(team_id);
-        if (Network::GetInstance()->network_menu)
-          Network::GetInstance()->network_menu->DelTeamCallback(team_id);
-        // The first team now has the turn; if it's our AI it must know
-        if (!GetTeamsList().GetPlayingList().empty())
-          ActiveTeam().RestartAITurn();
-      }
     }
 
   }

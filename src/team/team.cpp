@@ -82,6 +82,8 @@ Team::Team(XmlReader& doc, Profile* res,
   , ai_name(NO_AI_NAME)
   , active_weapon(NULL)
   , abandoned(false)
+  , abandoned_frame(0)
+  , abandoned_actions(0)
   , team_color(white_color)
   , energy(this)
 {

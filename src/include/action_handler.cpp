@@ -787,7 +787,9 @@ void WARMUX_DisconnectPlayer(Player& player)
       player.RemoveTeam(team_id);
       int unused_buffer;
       Team* the_team = GetTeamsList().FindById(team_id, unused_buffer);
-      the_team->Abandon();
+      uint last_frame, unfinished;
+      ActionHandler::GetInstance()->GetReceived(last_frame, unfinished);
+      the_team->Abandon(last_frame, unfinished);
     } else {
       _Action_DelTeam(&player, team_id);
     }
@@ -953,6 +955,16 @@ static void Action_Network_VerifyRandomSync(Action *a)
   MSG_DEBUG("random.verify", "Verify seed: %d (local) == %d (remote)", local_seed, remote_seed);
 
   if (local_seed != remote_seed) {
+    // For the logs: the dialog waits for someone to close it
+    fprintf(stderr, "Game out of sync at %u ms, during the turn of team %s\n",
+            GameTime::GetInstance()->Read(), ActiveTeam().GetId().c_str());
+
+    // Tell the others first: they are waiting for us and would look frozen
+    // for as long as the dialog is open
+    DisconnectOnError(WRONG_SYNC);
+    Replay *replay = Replay::GetInstance();
+    if (replay->IsRecording())
+      replay->SaveReplay(GetHome() + "bug.wrf", "I'm bugged");
 
     Question question(Question::WARNING);
     question.Set(_("Game is not synchronized anymore! This is BAD, the network game will be "
@@ -961,10 +973,6 @@ static void Action_Network_VerifyRandomSync(Action *a)
                    "bug.wrf file that has just been created in your home folder."),
                    true, 0);
     question.Ask();
-    DisconnectOnError(WRONG_SYNC);
-    Replay *replay = Replay::GetInstance();
-    if (replay->IsRecording())
-      replay->SaveReplay(GetHome() + "bug.wrf", "I'm bugged");
   }
 }
 
@@ -1247,7 +1255,7 @@ void Action_Handler_Init()
 // ########################################################
 
 
-ActionHandler::ActionHandler(): WActionHandler()
+ActionHandler::ActionHandler(): WActionHandler(), frames_executed(0), executing(NULL)
 {
 }
 
@@ -1258,6 +1266,39 @@ ActionHandler::~ActionHandler()
 static bool IsFrameAction(const Action* a)
 {
   return a->GetType() == Action::ACTION_GAME_CALCULATE_FRAME;
+}
+
+void ActionHandler::GetReceived(uint& last_frame, uint& unfinished)
+{
+  Lock();
+  last_frame = frames_executed;
+  unfinished = 0;
+  std::list<Action*>::const_iterator it = queue.begin();
+  for (; it != queue.end() && *it != executing; ++it) {
+    if (IsFrameAction(*it)) {
+      last_frame++;
+      unfinished = 0;
+    } else if (!(*it)->IsFrameLess()) {
+      unfinished++;
+    }
+  }
+  UnLock();
+}
+
+void ActionHandler::DropActions(uint count)
+{
+  Lock();
+  std::list<Action*>::iterator it = queue.begin();
+  while (count && it != queue.end()) {
+    if ((*it)->IsFrameLess()) {
+      ++it;
+      continue;
+    }
+    delete *it;
+    it = queue.erase(it);
+    count--;
+  }
+  UnLock();
 }
 
 bool ActionHandler::ExecActionsForOneFrame()
@@ -1287,6 +1328,7 @@ bool ActionHandler::ExecActionsForOneFrame()
     if (complete)
       break;
   }
+  frames_executed++;
   UnLock();
 
   return true;
@@ -1310,7 +1352,9 @@ void ActionHandler::ExecFrameLessActions()
     // Do not execute actions from Network if we are not connected anymore
     if (!a->GetCreator()|| Network::IsConnected()) {
 
+      executing = a;
       Exec(a);
+      executing = NULL;
 
       // To refresh the menu even if it is waiting in SDL_WaitEvent
       // One new event will be needed.

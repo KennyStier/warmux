@@ -193,7 +193,7 @@ void NetworkGame::ElectGameMaster()
   DistantComputer* host = cpulist.front();
 
   DPRINT(INFO, "[Game %s] New game master: %s", game_name.c_str(),
-         host->ToLogString().c_str());
+         LogName(host).c_str());
 
   Action a(Action::ACTION_NETWORK_SET_GAME_MASTER);
   SendActionToOne(a, host);

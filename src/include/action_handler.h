@@ -42,6 +42,9 @@ class ActionHandler : public Singleton<ActionHandler>, public WActionHandler
   ActionHandler();
   ~ActionHandler();
 
+  uint frames_executed;     // since the program started
+  const Action *executing;  // the frame less action being executed, if any
+
 public:
   void NewAction(Action* a, bool repeat_to_network=true);
   void NewActionActiveCharacter(int index=-1); // send infos (on the network) about active character
@@ -50,6 +53,14 @@ public:
 
   void ExecFrameLessActions();
   bool ExecActionsForOneFrame();
+
+  uint GetFramesExecuted() const { return frames_executed; }
+  // Looks at what was received before the action being executed (at
+  // everything if there is none): the value GetFramesExecuted() will have
+  // once its complete frames are played, and how many actions follow them.
+  void GetReceived(uint& last_frame, uint& unfinished);
+  // Forget the next actions to play
+  void DropActions(uint count);
 };
 
 void Action_Handler_Init();

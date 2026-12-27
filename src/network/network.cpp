@@ -303,6 +303,10 @@ void Network::AddRemoteHost(DistantComputer *host)
 
 void Network::RemoveRemoteHost(std::list<DistantComputer*>::iterator host_it)
 {
+  // Deleting the host looks at the action queue (see WARMUX_DisconnectPlayer).
+  // Lock it first: actions are executed with it locked, and those using the
+  // hosts then lock them, so the other way round could deadlock.
+  ActionHandler::GetInstance()->Lock();
   SDL_LockMutex(cpus_lock);
   // A proper deference of the iterator must be obtained *before*
   // the iterator is removed from the list and has become invalid!
@@ -311,6 +315,7 @@ void Network::RemoveRemoteHost(std::list<DistantComputer*>::iterator host_it)
   // host can no longer receive packets, now disconnect it
   delete host;
   SDL_UnlockMutex(cpus_lock);
+  ActionHandler::GetInstance()->UnLock();
 }
 
 
