@@ -85,6 +85,12 @@ public:
   virtual void Dig(const Point2i &position, const Surface& dig) = 0;
 
   void ForceRecheck();
+  // ScalePreview() only redraws the part last dug: have it redraw everything
+  void ForcePreview()
+  {
+    m_start_check.SetValues(0, 0);
+    m_end_check.SetValues(CELL_SIZE);
+  }
 
   bool NeedDelete()
   {

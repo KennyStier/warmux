@@ -199,7 +199,7 @@ collision_t PhysicalObj::NotifyMove(Point2d oldPos, Point2d newPos)
 
   Point2d contactPos;
   Double contactAngle;
-  Point2d pos, offset;
+  Point2d pos, last_pos, offset;
   PhysicalObj* collided_obj = NULL;
 
   collision_t collision = NO_COLLISION;
@@ -217,16 +217,17 @@ collision_t PhysicalObj::NotifyMove(Point2d oldPos, Point2d newPos)
             Double2str(newPos.x).c_str(), Double2str(newPos.y).c_str(),
             Double2str(lg).c_str());
 
-  if (!lg.IsNotZero())
+  if (oldPos.x == newPos.x && oldPos.y == newPos.y)
     return NO_COLLISION;
 
   // Compute increments to move the object step by step from the old
-  // to the new position.
-  lg = sqrt(lg);
-  offset = (newPos - oldPos) / lg;
-
-  // First iteration position.
-  pos = oldPos + offset;
+  // to the new position. Up to one pixel there is a single step, to the new
+  // position (and lg may be too small to divide by).
+  if (lg > ONE) {
+    lg = sqrt(lg);
+    offset = (newPos - oldPos) / lg;
+  }
+  pos = oldPos;
 
   if (!m_collides_with_ground || IsInWater()) {
     MSG_DEBUG("physic.move", "%s moves (%s, %s) -> (%s, %s), collides ground:%d, water:%d",
@@ -240,6 +241,17 @@ collision_t PhysicalObj::NotifyMove(Point2d oldPos, Point2d newPos)
   }
 
   do {
+    // Next motion step. The last one is the new position itself: it can be on
+    // a pixel that none of the other steps is on.
+    last_pos = pos;
+    if (lg > ONE) {
+      pos += offset;
+      // As SetXY() will store it: it could otherwise be rounded to another
+      // pixel than the one tested here
+      pos = (pos / PIXEL_PER_METER) * PIXEL_PER_METER;
+    } else
+      pos = newPos;
+
     Point2i tmpPos(uround(pos.x), uround(pos.y));
 
     // Check if we exit the GetWorld(). If so, we stop moving and return.
@@ -290,13 +302,11 @@ collision_t PhysicalObj::NotifyMove(Point2d oldPos, Point2d newPos)
                 GetName().c_str(), tmpPos.x, tmpPos.y,
                 collision == COLLISION_ON_GROUND ? "ground" : "an object");
 
-      // Set the object position to the current position.
-      SetXY(Point2d(pos.x - offset.x, pos.y - offset.y));
+      // Set the object position to the last one without collision.
+      SetXY(last_pos);
       break;
     }
 
-    // Next motion step
-    pos += offset;
     lg -= ONE;
   } while (ZERO < lg);
 
@@ -741,7 +751,10 @@ bool PhysicalObj::FootsInVacuumXY(const Point2i &position) const
   if (GetWorld().RectIsInVacuum(rect)) {
     if (CollidedObjectXY(position + Point2i(0, 1)))
       return false;
-    return true;
+    // Ground can also hold the object higher up: a character stepping over a
+    // small piece of it has it inside its rectangle. It then can't fall, and
+    // the turn would never end if it counted as falling.
+    return IsInVacuumXY(position + Point2i(0, 1), false);
   }
   return false;
 }

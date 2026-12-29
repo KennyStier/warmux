@@ -53,7 +53,9 @@ void GameClassic::EndOfGame()
   duration = GameMode::GetInstance()->duration_exchange_player + 2;
   GameMessages::GetInstance()->Add(_("And the winner is..."), white_color);
 
-  while (duration >= 1) {
+  // Not before the last frame is complete: what the player on turn sends for it
+  // would otherwise be run in the next battle, which would be out of sync
+  while (duration >= 1 || GameTime::GetInstance()->IsWaitingForNetwork()) {
     MainLoop();
   }
 }

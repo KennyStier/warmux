@@ -468,6 +468,13 @@ void Physics::ResetLastRunTime()
   m_last_physical_engine_run = GameTime::GetInstance()->Read();
 }
 
+// Collisions are tested on whole pixels (see PhysicalObj::GetX)
+static bool IsOtherPixel(const Point2d& a, const Point2d& b)
+{
+  return uround(a.x * PIXEL_PER_METER) != uround(b.x * PIXEL_PER_METER)
+      || uround(a.y * PIXEL_PER_METER) != uround(b.y * PIXEL_PER_METER);
+}
+
 void Physics::RunPhysicalEngine()
 {
   uint now = GameTime::GetInstance()->Read();
@@ -488,7 +495,9 @@ void Physics::RunPhysicalEngine()
     oldPos = GetPos();
     newPos = ComputeNextXY(PHYS_DELTA_T); // causes 11�s error per iteration
 
-    if (newPos != oldPos) {
+    // The comparison ignores moves below VECTOR2_EPS_ZERO, but they add up:
+    // untested, a slow object went into the ground pixel after pixel
+    if (newPos != oldPos || IsOtherPixel(oldPos, newPos)) {
       // The object has moved. Notify the son class.
       MSG_DBG_RTTI("physic.move", "%s moves (%.1f, %.1f) -> (%.1f, %.1f) - x:{%.1f, %.1f, %.1f - y:{%.1f, %.1f, %.1f} - step:%ums",
                    typeid(*this).name(), oldPos.x.tofloat(), oldPos.y.tofloat(), newPos.x.tofloat(), newPos.y.tofloat(),

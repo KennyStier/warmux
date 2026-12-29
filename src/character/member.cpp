@@ -179,21 +179,14 @@ bool Member::MustRefresh() const
 
 void Member::RotateSprite()
 {
-  bool refreshSprite = false;
+  spr->SetRotation_rad(angle_rad);
+  spr->Scale(scale.x, scale.y);
 
-  if (spr->GetRotation_rad() != angle_rad) {
-    spr->SetRotation_rad(angle_rad);
-    refreshSprite = true;
-  }
-
-  if (spr->GetScaleX() != scale.x && spr->GetScaleY() != scale.y) {
-    spr->Scale(scale.x, scale.y);
-    refreshSprite = true;
-  }
-
-  if (refreshSprite) {
-    spr->RefreshSurface();
-  }
+  // Always (it does nothing if the surface is up to date): the size of the
+  // surface sets the height of the body, thus of the hand and of the shots.
+  // Without it, that would depend on whether the sprite was drawn since it
+  // last changed, and the draw rate differs between the network players.
+  spr->RefreshSurface();
 }
 
 void Member::RefreshSprite(LRDirection direction)
