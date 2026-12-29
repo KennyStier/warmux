@@ -372,6 +372,8 @@ void Tile::CheckPreview(bool force)
       if (!ti->IsTotallyEmpty()) {
         TileItem_NonEmpty *tin = static_cast<TileItem_NonEmpty *>(ti);
 
+        // The preview is a new, blank surface
+        tin->ForcePreview();
         tin->GetSurface().Lock();
         tin->ScalePreview(dst, i.x-startCell.x, pitch, m_shift);
         tin->GetSurface().Unlock();
