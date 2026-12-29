@@ -217,6 +217,9 @@ WeaponProjectile * Mine::GetProjectileInstance()
 bool Mine::p_Shoot()
 {
   int x,y;
+  // PosXY uses the size of the image, that Draw() animates when the weapon has
+  // just been selected: the draw rate differs between the network players
+  m_image->Scale(ONE, ONE);
   PosXY (x,y);
   Add (x, y);
 

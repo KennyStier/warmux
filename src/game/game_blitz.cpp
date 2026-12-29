@@ -48,7 +48,8 @@ void GameBlitz::EndOfGame()
   GameMessages::GetInstance()->Add(_("And the winner is..."), white_color);
 
   counter = GameMode::GetInstance()->duration_exchange_player + 2;
-  while (counter)
+  // See GameClassic::EndOfGame
+  while (counter || GameTime::GetInstance()->IsWaitingForNetwork())
     MainLoop();
 }
 

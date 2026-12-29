@@ -1157,16 +1157,11 @@ void Game::RequestBonusBoxDrop()
 {
   ObjBox* current_box = Game::GetInstance()->GetCurrentBox();
   if (current_box) {
-    Action a(Action::ACTION_DROP_BONUS_BOX);
-    Replay *replay = Replay::GetInstance();
-
-    if (replay->IsRecording())
-      replay->StoreAction(&a);
-
     if (Network::GetInstance()->IsTurnMaster()) {
-      Network::GetInstance()->SendActionToAll(a);
-
-      current_box->DropBox();
+      // Queued here as for the others, never done at once: when another player
+      // asks for it the current frame is already sent, so they drop the box
+      // one frame later than we would, and the game gets out of sync.
+      ActionHandler::GetInstance()->NewAction(new Action(Action::ACTION_DROP_BONUS_BOX));
     } else {
       Action b(Action::ACTION_REQUEST_BONUS_BOX_DROP);
       Network::GetInstance()->SendActionToAll(b);

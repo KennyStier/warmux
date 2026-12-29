@@ -96,7 +96,6 @@ bool Parachute::p_Shoot()
 void Parachute::Draw()
 {
   if(open) {
-    img->Update();
     Point2i position;
     ActiveCharacter().GetHandPosition(position);
     position.x -= img->GetWidth()/2;
@@ -107,6 +106,11 @@ void Parachute::Draw()
 
 void Parachute::Refresh()
 {
+  // Not in Draw(): the end of the animation closes the parachute, and the draw
+  // rate differs between the network players
+  if (open)
+    img->Update();
+
   if (Game::GetInstance()->GetRemainingTime() == 0)
     return;
   if (Game::GetInstance()->ReadState() != Game::PLAYING)
